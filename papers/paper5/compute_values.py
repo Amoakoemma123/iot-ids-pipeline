@@ -17,7 +17,7 @@ import pandas as pd
 
 HERE = Path(__file__).resolve().parent
 PROJ = HERE.parents[1]
-PIPE = PROJ / 'Papers pipeline'
+PIPE = PROJ / 'Papers pipeline' if (PROJ / 'Papers pipeline').exists() else PROJ   # repository layout: experiments/ at the root
 R3 = PIPE / 'experiments' / 'paper5_xai' / 'results_v3'
 R2 = PIPE / 'experiments' / 'paper5_xai' / 'results_v2'
 V1 = PROJ / '_v1_backup_2026-10-24' / 'experiments' / 'baseline' / 'results'
@@ -36,7 +36,8 @@ def ci(d, nd=2, pct=False):
         return 'n/a'
     s = 100 if pct else 1
     nd = 0 if pct else nd
-    return f"{s * d['mean']:.{nd}f} [{s * d['lo']:.{nd}f}, {s * d['hi']:.{nd}f}]"
+    z = lambda x: round(s * x, nd) + 0.0   # no '-0'
+    return f"{z(d['mean']):.{nd}f} [{z(d['lo']):.{nd}f}, {z(d['hi']):.{nd}f}]"
 
 
 def f(x, nd=2):
@@ -107,7 +108,8 @@ def boot2(groups, n=2000, seed=42):
     for _ in range(n):
         gs = [groups[i] for i in rng.integers(len(groups), size=len(groups))]
         bs.append(np.mean([g[rng.integers(len(g), size=len(g))].mean() for g in gs]))
-    return dict(mean=est, lo=float(np.percentile(bs, 2.5)), hi=float(np.percentile(bs, 97.5)), n=int(sum(len(g) for g in groups)))
+    return dict(mean=est, lo=float(np.percentile(bs, 2.5)), hi=float(np.percentile(bs, 97.5)), n=int(sum(len(g) for g in groups)),
+                lo90=float(np.percentile(bs, 5)), hi90=float(np.percentile(bs, 95)))
 
 
 def binvec(per_class, nkey='n', skey='success', counts=None):
@@ -862,11 +864,15 @@ for tag in PRETTY:
     rows.append(f"| {PRETTY[tag]} | CNN | {V[f'{tag}_cnn_f1']} | {V[f'{tag}_cnn_f1_seeds']} | {V[f'{tag}_cnn_fpr']} | "
                 f"{V[f'{tag}_cnn_mb']} MB ({V[f'{tag}_cnn_params']} parameters) | {V[f'{tag}_cnn_ms1000']} |")
 tables['perf'] = '\n'.join(rows)
+tables['perf_rf'] = '\n'.join([rows[0].replace('| Model ', ''), '|---|---|---|---|---|---|'] +
+                               [r.replace(' | RF |', ' |', 1) for r in rows[2:] if '| CNN |' not in r])
 # ── ESWA revision: transfer of the hardening to two other searches (run_xai_transfer.py) ──
 RT = PIPE / 'experiments' / 'paper5_xai' / 'results_transfer'
 ATT = ('original_search', 'greedy', 'interp', 'union')
 ARMS4 = ('original', 'counterfactual', 'control', 'control_copy')
 from scipy.stats import binomtest as _bt
+from scipy.stats import ttest_1samp as _tt
+EQ_MARGIN = 2.0    # equivalence margin, percentage points of exhaustive-attack evasion (internal review 2026-12-05)
 for ds, tag in DS.items():
     T = {s: json.loads((RT / ds / f'seed{s}' / 'hardening_transfer.json').read_text())
          for s in SEEDS if (RT / ds / f'seed{s}' / 'hardening_transfer.json').exists()}
@@ -928,6 +934,549 @@ for tag in PRETTY:
                         f"{V.get(f'{tag}_hard_{variant}_{arm}_ev42', '–')} | {V[f'{tag}_hard_{variant}_{arm}_f1']} | {V[f'{tag}_hard_{variant}_{arm}_fpr']} |")
 tables['hard'] = '\n'.join(rows)
 
+# ── TNSM rewrite (2026-11-30): explanation-guided hardening (run_xai_guided.py, analyze_guided.py) ──
+RG = PIPE / 'experiments' / 'paper5_xai' / 'results_guided'
+V.update(g_nq_class=str(2 * int(V['N_CF'])), g_ncand='300', g_nbg='25', g_ndonor='100', g_ndonor_gen='50')   # constants of run_xai_guided.py
+V['a2_max_factor'] = '40'   # A2_MAX_FACTOR of run_xai_guided_mech.py
+GM = ('original', 'cf_random', 'cf_guided', 'copy', 'copy_guided', 'at_greedy', 'remove_shap', 'remove_all')
+GA = ('random', 'greedy', 'interp', 'shap', 'union')
+# order controls (run_xai_guided_controls.py): arms, attacks (union5 = any of the five) and paired comparisons
+CM_MECH = ('ord_random', 'top_rand', 'cf_kmatch', 'all_groups', 'cf_random_half', 'ord_shap_half', 'a2pm_feas_full',
+           'ord_k1', 'rand_k1', 'ord_k2', 'rand_k2',
+           # mech2.json (internal review 2026-12-05): filled exactly-k, exhaustive-attack AT, ordered search on the unguided search's records
+           'ord_k1f', 'rand_k1f', 'ord_k2f', 'rand_k2f', 'at_exh', 'at_exh_min', 'ord_shap_same', 'ord_random_same')
+CM_ALL = ('original', 'a2pm', 'a2pm_feas', 'cf_random', 'at_greedy', 'ord_reverse', 'ord_global', 'ord_occl', 'ord_shap', 'cf_guided') + CM_MECH
+CA = ('random', 'greedy', 'interp', 'shap', 'exhaustive', 'union5')
+CPAIRS = [(o, b) for o in ('ord_shap', 'ord_occl', 'ord_global', 'ord_reverse', 'cf_guided') for b in ('cf_random', 'at_greedy', 'original', 'a2pm', 'a2pm_feas')] + \
+         [('a2pm', 'cf_random'), ('a2pm', 'at_greedy'), ('cf_random', 'a2pm'), ('at_greedy', 'a2pm'), ('a2pm', 'original'), ('a2pm_feas', 'cf_random'), ('a2pm_feas', 'original'), ('a2pm_feas', 'a2pm')] + \
+         [('ord_shap', 'ord_random'), ('ord_occl', 'ord_random'), ('ord_global', 'ord_random'), ('ord_random', 'cf_random'), ('ord_random', 'ord_reverse'),
+          ('top_rand', 'cf_random'), ('ord_shap', 'top_rand'), ('cf_kmatch', 'cf_random'), ('ord_shap', 'cf_kmatch'), ('top_rand', 'cf_kmatch'),
+          ('all_groups', 'cf_random'), ('ord_shap', 'all_groups'), ('ord_shap_half', 'cf_random'), ('ord_shap_half', 'cf_random_half'),
+          ('cf_random', 'cf_random_half'), ('ord_shap', 'ord_shap_half'), ('a2pm_feas_full', 'a2pm'), ('a2pm_feas_full', 'cf_random'),
+          ('ord_shap', 'a2pm_feas_full'), ('a2pm_feas_full', 'original'), ('cf_random_half', 'original'), ('cf_random', 'a2pm_feas_full'),
+          ('ord_k1', 'rand_k1'), ('ord_k2', 'rand_k2'), ('ord_k2', 'ord_k1'), ('rand_k2', 'rand_k1'), ('all_groups', 'ord_k2'),
+          ('all_groups', 'rand_k2'), ('ord_shap', 'ord_k1'), ('ord_shap', 'ord_k2'), ('rand_k1', 'cf_random'), ('ord_k1', 'cf_random'),
+          ('ord_random', 'cf_kmatch'), ('ord_random', 'all_groups'), ('all_groups', 'ord_reverse'),
+          ('ord_random', 'ord_shap'), ('cf_kmatch', 'ord_shap'), ('ord_random', 'at_greedy'),
+          ('cf_random_half', 'rand_k1'), ('rand_k2', 'cf_random'), ('ord_shap_half', 'ord_k2'), ('ord_shap', 'rand_k2'), ('cf_random', 'top_rand'), ('ord_shap', 'ord_occl')] + \
+         [('ord_occl', 'ord_shap'), ('ord_global', 'ord_shap'), ('ord_occl', 'ord_global'), ('ord_shap', 'ord_reverse'),
+          ('ord_occl', 'ord_reverse'), ('ord_global', 'ord_reverse'), ('ord_shap', 'cf_guided'), ('ord_occl', 'cf_guided'),
+          ('cf_random', 'at_greedy'), ('cf_random', 'original'), ('at_greedy', 'original')] + \
+         [('ord_random_same', 'cf_random'), ('ord_shap_same', 'cf_random'), ('ord_random_same', 'ord_shap_same'), ('ord_shap_same', 'ord_shap'),
+          ('ord_random_same', 'ord_random'), ('ord_k1f', 'rand_k1f'), ('ord_k2f', 'rand_k2f'), ('rand_k2f', 'rand_k1f'), ('ord_k2f', 'ord_k1f'),
+          ('all_groups', 'rand_k2f'), ('rand_k1f', 'cf_random'), ('rand_k2f', 'cf_random'), ('ord_k1f', 'cf_random'), ('ord_shap', 'rand_k2f'),
+          ('ord_k1f', 'ord_k1'), ('rand_k1f', 'rand_k1'), ('ord_k2f', 'ord_k2'), ('rand_k2f', 'rand_k2'),
+          ('at_exh', 'at_greedy'), ('at_exh', 'cf_random'), ('at_exh', 'ord_random'), ('at_exh', 'ord_shap'), ('at_exh', 'at_exh_min'),
+          ('at_exh_min', 'cf_random'), ('at_exh_min', 'at_greedy'), ('ord_random', 'at_exh'), ('ord_shap', 'at_exh_min'), ('rand_k2f', 'ord_k2f'), ('cf_random', 'rand_k1f')]
+CTL = {}
+V.update(c_ndonor_exh='400', c_ndonor_exh_b='300', c_nocc='10')   # constants of run_xai_guided_controls.py (N_DONOR + N_DONOR_EXH, N_OCC)
+GSUM = json.loads((RG / 'summary.json').read_text()) if (RG / 'summary.json').exists() else {}
+GROUP_PRETTY = {'src_port': 'source port', 'src_volume': 'source volume', 'duration': 'duration', 'sttl': 'source TTL'}
+# JISA rewrite (2026-12-01): TON-IoT has five seeds (42-46) for the guided, ablation and control runs, UNSW-NB15 three
+SEEDS_G = {'TON_IoT': (42, 43, 44, 45, 46), 'UNSW_NB15': (42, 43, 44)}
+NUMW = {3: 'three', 4: 'four', 5: 'five'}
+for ds, tag in DS.items():
+    SG = SEEDS_G[ds]
+    V[f'{tag}_nseeds_w'] = NUMW[len(SG)]
+    V[f'{tag}_nseeds'] = str(len(SG))
+    Gr = {s: json.loads((RG / ds / f'seed{s}' / 'guided.json').read_text()) for s in SG
+          if (RG / ds / f'seed{s}' / 'guided.json').exists()}
+    if len(Gr) < len(SG):
+        continue
+    SEEDS = SG   # inside this block only; restored after the loop
+    t = f'{tag}_g'
+    V[f'{t}_groups'] = andjoin(GROUP_PRETTY.get(g, g) for g in Gr[42]['groups'])
+    V[f'{t}_ngroups'] = str(len(Gr[42]['groups']))
+    V[f'{t}_removed'] = GROUP_PRETTY.get(Gr[42]['removed_group'], Gr[42]['removed_group'])
+    V[f'{t}_removed_same'] = str(len({Gr[s]['removed_group'] for s in SEEDS}) == 1)
+    V[f'{t}_nq'] = rng_str([Gr[s]['n_query'] for s in SEEDS], 0)
+    V[f'{t}_nq_total'] = f"{sum(Gr[s]['n_query'] for s in SEEDS):,}"
+    V[f'{t}_nadd'] = rng_str([Gr[s]['n_added']['cf_random'] for s in SEEDS], 0)
+    V[f'{t}_at_short'] = str(sum(Gr[s]['n_added']['cf_random'] - Gr[s]['n_added']['at_greedy'] for s in SEEDS))
+    V[f'{t}_cfg_short'] = str(sum(Gr[s]['n_added']['cf_random'] - Gr[s]['n_added']['cf_guided'] for s in SEEDS))
+    for m in GM:
+        V[f'{t}_{m}_f1'] = f"{np.mean([Gr[s]['clean'][m]['macro_f1'] for s in SEEDS]):.3f}"
+        V[f'{t}_{m}_fpr'] = f"{100 * np.mean([Gr[s]['clean'][m]['benign_fpr'] for s in SEEDS]):.1f}"
+        for a in GA:
+            ev = [Gr[s][a][m]['evasion'] for s in SEEDS]
+            V[f'{t}_{m}_{a}'] = f"{100 * np.mean(ev):.1f}"
+            V[f'{t}_{m}_{a}_seeds'] = rng_str(ev, 1, 100)
+    for m in ('remove_shap', 'remove_all'):
+        V[f'{t}_{m}_cost'] = f"{float(V[f'{t}_original_f1']) - float(V[f'{t}_{m}_f1']):.3f}"
+        V[f'{t}_{m}_fpr_up'] = f"{float(V[f'{t}_{m}_fpr']) - float(V[f'{t}_original_fpr']):.1f}"
+    V[f'{t}_fpr_maxdiff'] = f"{max(abs(np.mean([Gr[s]['clean'][m]['benign_fpr'] for s in SEEDS]) - np.mean([Gr[s]['clean']['original']['benign_fpr'] for s in SEEDS])) for m in GM[:6]) * 100:.1f}"
+    V[f'{t}_f1_maxdiff'] = f"{max(abs(float(V[f'{t}_{m}_f1']) - float(V[f'{t}_original_f1'])) for m in GM[:6]):.3f}"
+    V[f'{t}_guided_best_all_seeds'] = str(all(Gr[s]['union']['cf_guided']['evasion'] <
+                                              min(Gr[s]['union'][m]['evasion'] for m in GM[:6] if m != 'cf_guided') for s in SEEDS))
+    for x, y in (('cf_guided', 'cf_random'), ('cf_guided', 'at_greedy'), ('cf_guided', 'copy'), ('copy_guided', 'copy'),
+                 ('copy_guided', 'cf_random'), ('cf_random', 'at_greedy'), ('cf_random', 'original'), ('cf_guided', 'original'),
+                 ('at_greedy', 'original')):
+        lab = f'{t}_{x}_vs_{y}'
+        for a in GA:
+            b_ = c_ = 0; per = []
+            for s in SEEDS:
+                ex, ey = np.array(Gr[s][a][x]['evaded'], bool), np.array(Gr[s][a][y]['evaded'], bool)
+                b1, c1 = int((ex & ~ey).sum()), int((~ex & ey).sum())   # b1: only x evaded (x worse)
+                b_, c_ = b_ + b1, c_ + c1
+                per.append((b1, c1, _bt(b1, b1 + c1, 0.5).pvalue if b1 + c1 else 1.0))
+            V[f'{lab}_{a}_p'] = pfull(_bt(b_, b_ + c_, 0.5).pvalue) if b_ + c_ else 'p = 1.000'
+            V[f'{lab}_{a}_xonly'], V[f'{lab}_{a}_yonly'] = str(b_), str(c_)
+            V[f'{lab}_{a}_xbetter'] = str(c_ > b_)
+            V[f'{lab}_{a}_nsig_x'] = str(sum(p < 0.05 and c1 > b1 for b1, c1, p in per))
+            V[f'{lab}_{a}_nsig_y'] = str(sum(p < 0.05 and b1 > c1 for b1, c1, p in per))
+            V[f'{lab}_{a}_diff'] = ci(boot2([np.array(Gr[s][a][y]['evaded'], float) - np.array(Gr[s][a][x]['evaded'], float)
+                                             for s in SEEDS]), pct=True)
+    for k in ('cf_random', 'cf_guided', 'copy_guided', 'at_greedy', 'shap_train', 'copy'):
+        V[f'{t}_min_{k}'] = f"{np.mean([Gr[s]['timing'][k] for s in SEEDS]) / 60:.0f}"
+    V[f'{t}_train_auc_R'] = rng_str([Gr[s]['link']['train_tried']['auc_R_success'] for s in SEEDS], 2)
+    V[f'{t}_train_succ'] = rng_str([Gr[s]['link']['train_tried']['success'] for s in SEEDS], 0, 100)
+    P = GSUM.get(ds, {}).get('predict_evasion', {}).get('pooled', {})
+    if P:
+        for k in ('auc_R', 'auc_margin', 'auc_dist'):
+            V[f'{t}_{k}'] = f"{P[k]['union']:.2f}"
+        V[f'{t}_auc_R_seeds'] = rng_str([GSUM[ds]['predict_evasion']['per_seed'][str(s)]['auc_R']['union'] for s in SEEDS], 2)
+        V[f'{t}_auc_comb'] = f"{P['auc_R_plus_margin_union']:.2f}"
+        for k, lab in (('union_R_minus_margin', 'Rm'), ('union_R_minus_dist', 'Rd')):
+            V[f'{t}_{lab}'] = f"{P[k]['mean']:.2f} [{P[k]['lo']:.2f}, {P[k]['hi']:.2f}]"
+        V[f'{t}_terc'] = ', '.join(f'{100 * x:.0f}%' for x in P['union_by_R_tercile'])
+    Rv = np.concatenate([Gr[s]['records']['R']['original'] for s in SEEDS])
+    V[f'{t}_R_median'] = f'{np.median(Rv):.2f}'
+    V[f'{t}_R_iqr'] = f'{np.quantile(Rv, 0.25):.2f}–{np.quantile(Rv, 0.75):.2f}'
+    # ablation (run_xai_guided_ablation.py), if finished
+    Ab = {s: json.loads((RG / ds / f'seed{s}' / 'ablation.json').read_text()) for s in SEEDS
+          if (RG / ds / f'seed{s}' / 'ablation.json').exists()}
+    if len(Ab) == len(SEEDS):
+        V[f'{t}_abl_nq'] = rng_str([Ab[s]['n_query'] for s in SEEDS], 0)
+        for m in ('guided_rec', 'guided_grp', 'cf_random', 'cf_guided', 'at_greedy', 'original'):
+            for a in GA:
+                V[f'{t}_abl_{m}_{a}'] = f"{100 * np.mean([Ab[s][a][m]['evasion'] for s in SEEDS]):.1f}"
+                V[f'{t}_abl_{m}_{a}_seeds'] = rng_str([Ab[s][a][m]['evasion'] for s in SEEDS], 1, 100)
+        V[f'{t}_abl_nexcl'] = str(sum(Ab[s]['n_query_all'] - Ab[s]['n_query'] for s in SEEDS))
+        V[f'{t}_abl_nall'] = str(sum(Ab[s]['n_query_all'] for s in SEEDS))
+        for m in ('guided_rec', 'guided_grp'):
+            V[f'{t}_abl_{m}_f1'] = f"{np.mean([Ab[s]['clean'][m]['macro_f1'] for s in SEEDS]):.3f}"
+            V[f'{t}_abl_{m}_fpr'] = f"{100 * np.mean([Ab[s]['clean'][m]['benign_fpr'] for s in SEEDS]):.1f}"
+            # paired tests recomputed from the per-record outcomes (all models attacked on the same detected query records)
+            for y in ('cf_random', 'cf_guided', 'at_greedy'):
+                for a in GA:
+                    b_ = c_ = 0; per = []
+                    for s in SEEDS:
+                        ex, ey = np.array(Ab[s][a][m]['evaded'], bool), np.array(Ab[s][a][y]['evaded'], bool)
+                        b1, c1 = int((ex & ~ey).sum()), int((~ex & ey).sum())   # b1: only m evaded (m worse)
+                        b_, c_ = b_ + b1, c_ + c1
+                        per.append((b1, c1, _bt(b1, b1 + c1, 0.5).pvalue if b1 + c1 else 1.0))
+                    lab = f'{t}_abl_{m}_vs_{y}_{a}'
+                    V[f'{lab}_p'] = pfull(_bt(b_, b_ + c_, 0.5).pvalue) if b_ + c_ else 'p = 1.000'
+                    V[f'{lab}_xbetter'] = str(c_ > b_)
+                    V[f'{lab}_nsig_x'] = str(sum(p < 0.05 and c1 > b1 for b1, c1, p in per))
+                    V[f'{lab}_nbetter_x'] = str(sum(Ab[s][a][m]['evasion'] < Ab[s][a][y]['evasion'] for s in SEEDS))
+                    V[f'{lab}_diff'] = ci(boot2([np.array(Ab[s][a][y]['evaded'], float) - np.array(Ab[s][a][m]['evaded'], float)
+                                                 for s in SEEDS]), pct=True)
+        # smallest pooled p of either single part against unguided counterfactuals, over all attacks
+        _ps = [V[f'{t}_abl_{m}_vs_cf_random_{a}_p'] for m in ('guided_rec', 'guided_grp') for a in GA]
+        V[f'{t}_abl_minp_vs_cf_random'] = min(_ps, key=lambda x: 0.0 if x == 'p < 0.001' else float(x.split('= ')[1]))
+    # order controls + exhaustive attack (run_xai_guided_controls.py), if finished
+    for fname, c in (('controls.json', f'{tag}_c'), ('controls_2grp.json', f'{tag}_c2'), ('controls_xgb.json', f'{tag}_cx')):
+        Cr = {s: json.loads((RG / ds / f'seed{s}' / fname).read_text()) for s in SEEDS
+              if (RG / ds / f'seed{s}' / fname).exists()}
+        CS = tuple(s for s in SEEDS if s in Cr)
+        if not CS or (fname == 'controls.json' and len(CS) < len(SEEDS)):
+            continue
+        # extra arms from separate scripts with the same query records (a2pm.json: A2PM baseline; mech.json: mechanism
+        # ablation, review round 2026-12-02): merged; records that ANY of their models misses are dropped for all arms
+        EX = {}
+        if fname in ('controls.json', 'controls_xgb.json'):    # mech_xgb.json: mechanism arms for XGBoost (2026-12-04)
+            for xf in (('a2pm.json', 'mech.json', 'mech_k.json', 'mech2.json') if fname == 'controls.json' else ('mech_xgb.json',)):
+                got = {s: json.loads((RG / ds / f'seed{s}' / xf).read_text()) for s in CS if (RG / ds / f'seed{s}' / xf).exists()}
+                if len(got) == len(CS):
+                    EX[xf] = got
+        A2 = EX.get('a2pm.json', {})
+        if EX:
+            for s in CS:
+                d = Cr[s]
+                for xf, X_ in EX.items():
+                    assert X_[s]['test_idx'] == d['test_idx'], f'{ds} seed {s}: {xf} query records differ from controls'
+                sub = [i for i, m in enumerate(d['detected_mask']) if m]
+                keep = [all(X_[s]['detected'][n][i] for X_ in EX.values() for n in X_[s]['detected']) for i in sub]
+                for att in CA[:-1]:
+                    for n in list(d[att]):
+                        ev_ = [e for e, k in zip(d[att][n]['evaded'], keep) if k]
+                        d[att][n] = dict(evasion=float(np.mean(ev_)), evaded=ev_)
+                    for X_ in EX.values():
+                        for n in X_[s]['attacks'][att]:
+                            ev_ = [X_[s]['attacks'][att][n][i] for i, k in zip(sub, keep) if k]
+                            d[att][n] = dict(evasion=float(np.mean(ev_)), evaded=ev_)
+                for n in d['exhaustive']:
+                    ev_ = list(np.any([d[att][n]['evaded'] for att in CA[:-1]], 0))
+                    d['union5'][n] = dict(evasion=float(np.mean(ev_)), evaded=ev_)
+                for X_ in EX.values():
+                    for n in X_[s]['clean']:
+                        d['clean'][n] = X_[s]['clean'][n]; d['n_added'][n] = X_[s]['n_added'][n]
+                    for n, kk in X_[s].get('k', {}).items():
+                        d['k'][n] = kk
+                d['n_query_all'], d['n_query'] = d['n_query_all'], int(sum(keep))
+                if A2:
+                    d['a2pm_attack'] = {n: [v[i] for i, k in zip(sub, keep) if k] for n, v in A2[s]['a2pm_attack'].items()}
+            V[f'{c}_ex_nexcl'] = str(sum(Cr[s]['n_query_all'] - Cr[s]['n_query'] for s in CS))
+        if A2:
+            V[f'{tag}_a2_nexcl'] = str(sum(len(keep) - sum(keep) for keep in
+                                           [[all(A2[s]['detected'][n][i] for n in A2[s]['detected']) for i, m in enumerate(Cr[s]['detected_mask']) if m] for s in CS]))
+            V[f'{tag}_a2_feas_n'] = rng_str([A2[s]['n_added']['a2pm_feas'] for s in CS], 0)
+            V[f'{tag}_a2_feas_pct'] = f"{100 * np.mean([A2[s]['n_added']['a2pm_feas'] / A2[s]['n_added']['a2pm'] for s in CS]):.0f}"
+            V[f'{tag}_a2_ev_supp_pct'] = f"{100 * sum(c['evaded_in_support'] for s in CS for c in A2[s]['per_class'].values()) / max(1, sum(c['evaded'] for s in CS for c in A2[s]['per_class'].values())):.0f}"
+            for n in ('original', 'a2pm', 'a2pm_feas'):
+                V[f'{tag}_a2att_{n}'] = f"{100 * np.mean([np.mean(Cr[s]['a2pm_attack'][n]) for s in CS]):.1f}"
+            V[f'{tag}_a2_min_gen'] = f"{np.mean([A2[s]['timing']['gen'] for s in CS]) / 60:.1f}"
+        MX = EX.get('mech_xgb.json', {})
+        if MX:
+            V[f'{c}_m_kmatch_maxdiff'] = str(max(len(Cr[s]['k']['ord_shap']) - len(MX[s]['k']['cf_kmatch']) for s in CS))
+        M2 = EX.get('mech2.json', {})
+        if M2:   # training-record overlap of unguided, SHAP-order and random-order counterfactuals (Jaccard, mean over seeds)
+            for k_, lab_ in (('cf_random__ord_shap', 'cf_shap'), ('cf_random__ord_random', 'cf_rand'), ('ord_shap__ord_random', 'shap_rand')):
+                V[f'{tag}_m2_jacc_{lab_}'] = f"{np.mean([M2[s]['info']['overlap'][k_]['jaccard'] for s in CS]):.2f}"
+            V[f'{tag}_m2_exh_tried'] = rng_str([sum(M2[s]['info']['at_exh_tried'].values()) for s in CS], 0)
+            V[f'{tag}_m2_min_at_exh'] = f"{np.mean([M2[s]['timing']['gen_at_exh'] for s in CS]) / 60:.1f}"
+        ME = EX.get('mech.json', {})
+        if ME:
+            V[f'{tag}_m_a2full_n'] = rng_str([ME[s]['n_added']['a2pm_feas_full'] for s in CS], 0)
+            V[f'{tag}_m_a2full_pct'] = f"{100 * np.mean([ME[s]['n_added']['a2pm_feas_full'] / sum(ME[s]['budget'].values()) for s in CS]):.0f}"
+            V[f'{tag}_m_a2full_tried'] = rng_str([sum(c['tried'] for c in ME[s]['a2pm_full'].values()) for s in CS], 0)
+            if 'cf_kmatch' in ME[CS[0]]['k']:
+                V[f'{tag}_m_kmatch_equal'] = str(all(sorted(ME[s]['k']['cf_kmatch']) == sorted(Cr[s]['k']['ord_shap']) for s in CS))
+                # records by which the k-matched arm's quota fell short of the SHAP order's k distribution (max over seeds)
+                V[f'{tag}_m_kmatch_maxdiff'] = str(max(len(Cr[s]['k']['ord_shap']) - len(ME[s]['k']['cf_kmatch']) for s in CS))
+        CTL[(ds, fname)] = Cr
+        V[f'{c}_nseeds'] = str(len(CS))
+        V[f'{c}_nseeds_w'] = NUMW.get(len(CS), str(len(CS)))
+        CMs = [m for m in CM_ALL if m in Cr[CS[0]]['clean']]
+        V[f'{c}_nq'] = rng_str([Cr[s]['n_query'] for s in CS], 0)
+        V[f'{c}_nq_total'] = f"{sum(Cr[s]['n_query'] for s in CS):,}"
+        V[f'{c}_nexcl'] = str(sum(Cr[s]['n_query_all'] - Cr[s]['n_query'] for s in CS))
+        V[f'{c}_nadd'] = rng_str([Cr[s]['n_added']['cf_random'] for s in CS], 0)
+        _NB = lambda s: [m for m in Cr[s]['n_added'] if not m.startswith('a2pm') and not m.endswith('_half')
+                         and m[:-1] not in ('ord_k', 'rand_k') and m[:-2] not in ('ord_k', 'rand_k') and not m.endswith('_same')]   # A2PM / half-budget / fixed-k arms: reported separately
+        for m in ('ord_k1', 'rand_k1', 'ord_k2', 'rand_k2', 'ord_k1f', 'rand_k1f', 'ord_k2f', 'rand_k2f', 'ord_shap_same', 'ord_random_same'):
+            if m in Cr[CS[0]]['n_added']:
+                V[f'{c}_{m}_fill'] = f"{100 * np.mean([Cr[s]['n_added'][m] / Cr[s]['n_added']['cf_random'] for s in CS]):.0f}"
+        _sh = [Cr[s]['n_added']['cf_random'] - Cr[s]['n_added'][m] for s in CS for m in _NB(s)]
+        V[f'{c}_short_max'] = str(max(_sh))
+        V[f'{c}_short_maxpct'] = f"{100 * max((Cr[s]['n_added']['cf_random'] - Cr[s]['n_added'][m]) / Cr[s]['n_added']['cf_random'] for s in CS for m in _NB(s)):.1f}"
+        V[f'{c}_groups'] = '; '.join(f"seed {s}: {andjoin(GROUP_PRETTY.get(g, g) for g in Cr[s]['groups'])}" for s in CS)
+        V[f'{c}_ngroups'] = str(len(Cr[CS[0]]['groups']))
+        V[f'{c}_nsubsets'] = str(2 ** len(Cr[CS[0]]['groups']) - 1)
+        for s in CS:
+            for m in CM_ALL:
+                if m in Cr[s]['exhaustive']:
+                    V[f'{c}_{m}_exhaustive_s{s}'] = f"{100 * Cr[s]['exhaustive'][m]['evasion']:.1f}"
+        if Cr[CS[0]]['dropped']:
+            V[f'{c}_dropped'] = '; '.join(f"seed {s}: {GROUP_PRETTY.get(Cr[s]['dropped'], Cr[s]['dropped'])}" for s in CS)
+        for m in CMs:
+            V[f'{c}_{m}_f1'] = f"{np.mean([Cr[s]['clean'][m]['macro_f1'] for s in CS]):.3f}"
+            V[f'{c}_{m}_fpr'] = f"{100 * np.mean([Cr[s]['clean'][m]['benign_fpr'] for s in CS]):.1f}"
+            if m in Cr[CS[0]]['k']:
+                V[f'{c}_{m}_k'] = f"{np.mean([np.mean(Cr[s]['k'][m]) for s in CS]):.2f}"
+                V[f'{c}_{m}_k1'] = f"{100 * np.mean(np.concatenate([np.array(Cr[s]['k'][m]) == 1 for s in CS])):.0f}"
+                # share of counterfactuals that change every controllable group (mechanism review, 2026-12-03)
+                V[f'{c}_{m}_kall'] = f"{100 * np.mean(np.concatenate([np.array(Cr[s]['k'][m]) == len(Cr[s]['groups']) for s in CS])):.0f}"
+            for a in CA:
+                ev = [Cr[s][a][m]['evasion'] for s in CS]
+                V[f'{c}_{m}_{a}'] = f"{100 * np.mean(ev):.1f}"
+                V[f'{c}_{m}_{a}_seeds'] = rng_str(ev, 1, 100)
+        V[f'{c}_f1_maxdiff'] = f"{max(abs(float(V[f'{c}_{m}_f1']) - float(V[f'{c}_original_f1'])) for m in CMs):.3f}"
+        V[f'{c}_fpr_maxdiff'] = f"{max(abs(float(V[f'{c}_{m}_fpr']) - float(V[f'{c}_original_fpr'])) for m in CMs):.1f}"
+        V[f'{c}_repro_ok'] = str(all(all(v.values()) for s in CS for v in Cr[s]['repro'].values()))
+        V[f'{c}_repro_n'] = str(sum(len(Cr[s]['repro']) for s in CS))
+        ORD = [m for m in ('ord_reverse', 'ord_global', 'ord_occl', 'ord_shap') if m in CMs]
+        for a in CA:
+            # seeds in which each ordered arm was the lowest of the ordered arms; all ordered arms below both baselines?
+            for m in ORD:
+                V[f'{c}_{m}_{a}_nbest'] = str(sum(Cr[s][a][m]['evasion'] == min(Cr[s][a][o]['evasion'] for o in ORD) for s in CS))
+            V[f'{c}_ord_below_base_{a}'] = str(all(Cr[s][a][o]['evasion'] < min(Cr[s][a]['cf_random']['evasion'], Cr[s][a]['at_greedy']['evasion'])
+                                                   for s in CS for o in ORD))
+        if 'orders' in Cr[CS[0]]:
+            for k in ('occl_vs_shap_top1', 'occl_vs_shap_same', 'global_vs_shap_top1'):
+                V[f'{c}_{k}'] = f"{100 * np.mean([Cr[s]['orders'][k] for s in CS]):.0f}"
+            go = [tuple(Cr[s]['orders']['global_order']) for s in CS]
+            V[f'{c}_global_order'] = ' > '.join(GROUP_PRETTY.get(g, g) for g in max(set(go), key=go.count))
+            V[f'{c}_global_order_nsame'] = str(go.count(max(set(go), key=go.count)))
+        for k in ('shap_train', 'occl_order', 'cf_random') + tuple(f'gen_{m}' for m in CMs if m != 'original'):
+            if k in Cr[CS[0]]['timing']:
+                V[f'{c}_min_{k}'] = f"{np.mean([Cr[s]['timing'][k] for s in CS]) / 60:.1f}"
+        for x, y in CPAIRS:
+            if x not in CMs or y not in CMs:
+                continue
+            for a in CA:
+                b_ = c_ = 0; per = []
+                for s in CS:
+                    ex, ey = np.array(Cr[s][a][x]['evaded'], bool), np.array(Cr[s][a][y]['evaded'], bool)
+                    b1, c1 = int((ex & ~ey).sum()), int((~ex & ey).sum())   # b1: only x evaded (x worse)
+                    b_, c_ = b_ + b1, c_ + c1
+                    per.append((b1, c1, _bt(b1, b1 + c1, 0.5).pvalue if b1 + c1 else 1.0))
+                lab = f'{c}_{x}_vs_{y}_{a}'
+                V[f'{lab}_p'] = pfull(_bt(b_, b_ + c_, 0.5).pvalue) if b_ + c_ else 'p = 1.000'
+                V[f'{lab}_pval'] = float(_bt(b_, b_ + c_, 0.5).pvalue) if b_ + c_ else 1.0
+                V[f'{lab}_xonly'], V[f'{lab}_yonly'] = str(b_), str(c_)
+                V[f'{lab}_xbetter'] = str(c_ > b_)
+                V[f'{lab}_nsig_x'] = str(sum(p < 0.05 and c1 > b1 for b1, c1, p in per))
+                V[f'{lab}_nsig_y'] = str(sum(p < 0.05 and b1 > c1 for b1, c1, p in per))
+                V[f'{lab}_nbetter_x'] = str(sum(Cr[s][a][x]['evasion'] < Cr[s][a][y]['evasion'] for s in CS))
+                d = boot2([np.array(Cr[s][a][y]['evaded'], float) - np.array(Cr[s][a][x]['evaded'], float) for s in CS])
+                V[f'{lab}_diff'] = ci(d, pct=True)
+                V[f'{lab}_diff1'] = f"{100 * d['mean']:.1f} [{100 * d['lo']:.1f}, {100 * d['hi']:.1f}]".replace('-0.0', '0.0')   # no '-0.0'
+                V[f'{lab}_ci_excl0'] = str(d['lo'] > 0 or d['hi'] < 0)
+                # internal review 2026-12-05: equivalence (TOST via the 90% two-level interval, margin EQ_MARGIN points)
+                # and a seed-level paired t-test on the per-seed evasion rates
+                V[f'{lab}_ci90'] = f"[{100 * d['lo90']:.1f}, {100 * d['hi90']:.1f}]".replace('-0.0', '0.0')
+                V[f'{lab}_equiv'] = str(d['lo90'] > -EQ_MARGIN / 100 and d['hi90'] < EQ_MARGIN / 100)
+                _dd = [Cr[s][a][y]['evasion'] - Cr[s][a][x]['evasion'] for s in CS]
+                _pt = _tt(_dd, 0.0).pvalue if np.std(_dd) > 0 else (0.0 if np.mean(_dd) != 0 else 1.0)
+                V[f'{lab}_pseed'] = pfull(_pt)
+    SEEDS = (42, 43, 44)
+GLAB = {'original': 'none (deployed RF)', 'cf_random': 'unguided counterfactuals', 'cf_guided': '**explanation-guided counterfactuals**',
+        'copy': 'benign-copy control', 'copy_guided': 'explanation-guided copies (query-free)', 'at_greedy': 'adversarial training (greedy attack)',
+        'remove_shap': 'remove top-attributed group', 'remove_all': 'remove all controllable features'}
+rows = ['| Dataset | Defence | Macro-F1 | Benign FPR (%) | Random copy | Greedy | Partial moves | SHAP-guided (adaptive) | Any of the four |',
+        '|---|---|---|---|---|---|---|---|---|']
+for tag in PRETTY:
+    t = f'{tag}_g'
+    if f'{t}_original_f1' not in V:
+        continue
+    for m in GM:
+        rows.append(f"| {PRETTY[tag]} | {GLAB[m]} | {V[f'{t}_{m}_f1']} | {V[f'{t}_{m}_fpr']} | " +
+                    ' | '.join(V[f'{t}_{m}_{a}'] for a in GA) + ' |')
+tables['guided'] = '\n'.join(rows)
+rows = ['| Dataset | A vs B | Only A evaded | Only B evaded | p (pooled) | B − A, points [95% CI] | Seeds with A significantly better |',
+        '|---|---|---|---|---|---|---|']
+PAIRLAB = {('cf_guided', 'cf_random'): 'guided vs unguided counterfactuals', ('cf_guided', 'at_greedy'): 'guided counterfactuals vs adversarial training',
+           ('cf_guided', 'copy'): 'guided counterfactuals vs benign-copy control', ('copy_guided', 'copy'): 'guided vs random copies (query-free)',
+           ('cf_random', 'at_greedy'): 'unguided counterfactuals vs adversarial training'}
+for tag in PRETTY:
+    t = f'{tag}_g'
+    if f'{t}_original_f1' not in V:
+        continue
+    for (x, y), lab in PAIRLAB.items():
+        k = f'{t}_{x}_vs_{y}_union'
+        rows.append(f"| {PRETTY[tag]} | {lab} | {V[k + '_xonly']} | {V[k + '_yonly']} | {V[k + '_p'].replace('p = ', '').replace('p ', '')} | {V[k + '_diff']} | {V[k + '_nsig_x']} of {V[f'{tag}_nseeds']} |")
+tables['guided_tests'] = '\n'.join(rows)
+# supplement S8: per-attack paired tests and per-seed evasion
+ATTLAB = {'random': 'random copy', 'greedy': 'greedy', 'interp': 'partial moves', 'shap': 'SHAP-guided (adaptive)', 'union': 'any of the four'}
+rows = ['| Dataset | Attack | Guided vs unguided counterfactuals: B − A [95% CI] | p (pooled) | Guided counterfactuals vs adversarial training: B − A [95% CI] | p (pooled) |',
+        '|---|---|---|---|---|---|']
+for tag in PRETTY:
+    t = f'{tag}_g'
+    if f'{t}_original_f1' not in V:
+        continue
+    for a in GA:
+        k1, k2 = f'{t}_cf_guided_vs_cf_random_{a}', f'{t}_cf_guided_vs_at_greedy_{a}'
+        rows.append(f"| {PRETTY[tag]} | {ATTLAB[a]} | {V[k1 + '_diff']} | {V[k1 + '_p'].replace('p = ', '').replace('p ', '')} | "
+                    f"{V[k2 + '_diff']} | {V[k2 + '_p'].replace('p = ', '').replace('p ', '')} |")
+tables['guided_attack_tests'] = '\n'.join(rows)
+_SP = [(ds, s) for ds in DS for s in SEEDS_G[ds]]
+rows = ['| Defence | ' + ' | '.join(f"{PRETTY[DS[ds]]} seed {s}" if s == SEEDS_G[ds][0] else str(s) for ds, s in _SP) + ' |',
+        '|---|' + '---|' * len(_SP)]
+_G = {ds: {s: json.loads((RG / ds / f'seed{s}' / 'guided.json').read_text()) for s in SEEDS_G[ds]} for ds in DS
+      if all((RG / ds / f'seed{s}' / 'guided.json').exists() for s in SEEDS_G[ds])}
+if len(_G) == 2:
+    for m in GM:
+        rows.append(f"| {GLAB[m]} | " + ' | '.join(f"{100 * _G[ds][s]['union'][m]['evasion']:.1f}" for ds, s in _SP) + ' |')
+    rows.append('| query records | ' + ' | '.join(str(_G[ds][s]['n_query']) for ds, s in _SP) + ' |')
+    rows.append('| added records per augmentation | ' + ' | '.join(str(_G[ds][s]['n_added']['cf_random']) for ds, s in _SP) + ' |')
+    tables['guided_seeds'] = '\n'.join(rows)
+    _b = {ds: {c: [_G[ds][s]['budget'][c] for s in SEEDS_G[ds]] for c in _G[ds][42]['budget']} for ds in DS}
+    for ds, tag in DS.items():
+        V[f'{tag}_g_budget_classes'] = '; '.join(f"{cls_name(c)} {rng_str(v, 0)}" for c, v in _b[ds].items())
+# ablation table (Table S13): which part of the guidance matters
+ABLAB = {'original': 'none (deployed RF)', 'cf_random': 'unguided counterfactuals', 'at_greedy': 'adversarial training (greedy attack)',
+         'guided_rec': 'R ranking only (random groups)', 'guided_grp': 'attribution group order only (random records)',
+         'cf_guided': 'full guided method (R ranking + group order)'}
+_Ab = {ds: {s: json.loads((RG / ds / f'seed{s}' / 'ablation.json').read_text()) for s in SEEDS_G[ds]} for ds in DS
+       if all((RG / ds / f'seed{s}' / 'ablation.json').exists() for s in SEEDS_G[ds])}
+if _Ab:
+    rows = ['| Dataset | Hardening | Macro-F1 | Random copy | Greedy | Partial moves | SHAP-ordered | Any of the four |',
+            '|---|---|---|---|---|---|---|---|']
+    for ds, A in _Ab.items():
+        SS = SEEDS_G[ds]
+        for m, lab in ABLAB.items():
+            src = A if m in A[SS[0]]['clean'] else _G[ds]   # same retrained models as the main experiment
+            f1 = f"{np.mean([src[s]['clean'][m]['macro_f1'] for s in SS]):.3f}"
+            rows.append(f"| {PRETTY[DS[ds]]} | {lab} | {f1} | " + ' | '.join(
+                f"{100 * np.mean([A[s][a][m]['evasion'] for s in SS]):.1f} ({rng_str([A[s][a][m]['evasion'] for s in SS], 1, 100)})"
+                for a in GA) + ' |')
+    tables['guided_ablation'] = '\n'.join(rows)
+def test_cols(k, c):
+    """common columns of the paired-test tables (internal review 2026-12-05): pooled / Holm / seed-level p, difference,
+    equivalence within EQ_MARGIN, seeds lower, seeds significant either way."""
+    st = lambda v: v.replace('p = ', '').replace('p ', '')
+    return (f"{st(V[k + '_p'])} | {st(V[k + '_pholm'])} | {st(V[k + '_pseed'])} | {V[k + '_diff1']} | "
+            f"{'yes' if V[k + '_equiv'] == 'True' else 'no'} | {V[k + '_nbetter_x']} of {V[c + '_nseeds']} | "
+            f"{V[k + '_nsig_x']} / {V[k + '_nsig_y']} of {V[c + '_nseeds']}")
+
+
+# ── JISA: order-control tables ──
+CLAB = {'original': 'none (deployed RF)', 'a2pm': 'A2PM adversarial training (as published)',
+        'a2pm_feas': 'A2PM, feasible evasions only', 'cf_random': 'unguided counterfactuals', 'at_greedy': 'adversarial training (greedy attack)',
+        'ord_reverse': 'reverse SHAP order (control)', 'ord_global': 'global importance order', 'ord_occl': 'occlusion order (queries only)',
+        'ord_shap': 'SHAP order', 'ord_random': 'random fixed order per record', 'cf_guided': 'SHAP order + R ranking'}
+CALAB = {'random': 'Random copy', 'greedy': 'Greedy', 'interp': 'Partial moves', 'shap': 'SHAP-ordered', 'exhaustive': 'Exhaustive', 'union5': 'Any of the five'}
+rows = ['| Dataset | Hardening | Groups changed (mean) | Macro-F1 | Benign FPR (%) | ' + ' | '.join(CALAB[a] for a in CA) + ' |',
+        '|---|---|---|---|---|' + '---|' * len(CA)]
+for (ds, fname), Cr in CTL.items():
+    if fname != 'controls.json':
+        continue
+    c = f'{DS[ds]}_c'
+    for m in CLAB:
+        if f'{c}_{m}_f1' not in V:
+            continue
+        rows.append(f"| {PRETTY[DS[ds]]} | {CLAB[m]} | {V.get(f'{c}_{m}_k', '–')} | {V[f'{c}_{m}_f1']} | {V[f'{c}_{m}_fpr']} | " +
+                    ' | '.join(V[f'{c}_{m}_{a}'] for a in CA) + ' |')
+if len(rows) > 2:
+    tables['controls'] = '\n'.join(rows)
+CPLAB = [('ord_shap', 'a2pm'), ('ord_occl', 'a2pm'), ('cf_random', 'a2pm'),
+         ('ord_shap', 'cf_random'), ('ord_shap', 'at_greedy'), ('ord_occl', 'cf_random'), ('ord_occl', 'at_greedy'),
+         ('ord_global', 'cf_random'), ('ord_reverse', 'cf_random'), ('ord_occl', 'ord_shap'), ('ord_global', 'ord_shap'),
+         ('ord_shap', 'ord_reverse'), ('ord_shap', 'cf_guided'), ('cf_random', 'at_greedy'),
+         ('ord_random', 'cf_random'), ('ord_random', 'at_greedy'), ('ord_random', 'ord_shap')]
+for att, key in (('exhaustive', 'controls_tests'), ('union5', 'controls_tests_union5')):
+    rows = ['| Dataset | A vs B | p (pooled) | p (Holm) | p (seeds) | A lower by, points [95% CI] | Equivalent (±2) | Seeds with A lower | Seeds significant, A / B better |',
+            '|---|---|---|---|---|---|---|---|---|']
+    for (ds, fname), Cr in CTL.items():
+        if fname != 'controls.json':
+            continue
+        c = f'{DS[ds]}_c'
+        fam = [(x, y) for x, y in CPLAB if f'{c}_{x}_vs_{y}_{att}_p' in V]
+        # Holm step-down adjustment within the family of comparisons in this table and dataset
+        ps = [V[f'{c}_{x}_vs_{y}_{att}_pval'] for x, y in fam]
+        order = np.argsort(ps); adj = [0.0] * len(ps); run_max = 0.0
+        for r, i in enumerate(order):
+            run_max = max(run_max, min(1.0, (len(ps) - r) * ps[i])); adj[i] = run_max
+        for (x, y), pa in zip(fam, adj):
+            k = f'{c}_{x}_vs_{y}_{att}'
+            V[k + '_pholm'] = pfull(pa)
+            rows.append(f"| {PRETTY[DS[ds]]} | {CLAB[x]} vs {CLAB[y]} | " + test_cols(k, c) + ' |')
+    if len(rows) > 2:
+        tables[key] = '\n'.join(rows)
+# mechanism ablation (mech.json, review round 2026-12-02) and XGBoost order controls (controls_xgb.json)
+MLAB = dict(CLAB, ord_random='random fixed order per record', top_rand='SHAP top group + random others',
+            cf_kmatch='random groups, k matched to SHAP order', all_groups='all controllable groups',
+            cf_random_half='unguided counterfactuals, half budget', ord_shap_half='SHAP order, half budget',
+            a2pm_feas_full='A2PM, feasible evasions, full budget', ord_k1='exactly 1 group: SHAP top group (unfilled)',
+            rand_k1='exactly 1 group: random (unfilled)', ord_k2='exactly 2 groups: SHAP top two (unfilled)', rand_k2='exactly 2 groups: random (unfilled)',
+            ord_k1f='exactly 1 group: SHAP top group', rand_k1f='exactly 1 group: random', ord_k2f='exactly 2 groups: SHAP top two',
+            rand_k2f='exactly 2 groups: random', at_exh='adversarial training, exhaustive attack', at_exh_min='adversarial training, exhaustive attack, smallest subset',
+            ord_shap_same='SHAP order, unguided records', ord_random_same='random order, unguided records')
+MROWS = ('original', 'cf_random', 'cf_random_half', 'at_greedy', 'at_exh', 'at_exh_min', 'ord_shap', 'ord_shap_half', 'ord_shap_same', 'ord_occl', 'ord_global',
+         'ord_random', 'ord_random_same', 'ord_reverse', 'top_rand', 'cf_kmatch', 'ord_k1f', 'rand_k1f', 'ord_k2f', 'rand_k2f', 'all_groups',
+         'a2pm', 'a2pm_feas', 'a2pm_feas_full')
+MPL = [('ord_random', 'ord_shap'), ('ord_occl', 'ord_random'), ('ord_random', 'cf_random'), ('ord_random', 'ord_reverse'),
+       ('top_rand', 'cf_random'), ('ord_shap', 'top_rand'), ('cf_kmatch', 'cf_random'), ('cf_kmatch', 'ord_shap'),
+       ('all_groups', 'cf_random'), ('ord_shap', 'all_groups'), ('all_groups', 'ord_reverse'),('ord_shap_half', 'cf_random'), ('ord_shap_half', 'cf_random_half'),
+       ('a2pm_feas_full', 'original'), ('a2pm_feas_full', 'a2pm'), ('cf_random', 'a2pm_feas_full'),
+       ('ord_k1f', 'rand_k1f'), ('ord_k2f', 'rand_k2f'), ('rand_k2f', 'rand_k1f'), ('rand_k1f', 'cf_random'), ('rand_k2f', 'cf_random'), ('all_groups', 'rand_k2f'),
+       ('ord_random_same', 'cf_random'), ('ord_shap_same', 'cf_random'), ('ord_random_same', 'ord_shap_same'),
+       ('at_exh', 'cf_random'), ('at_exh', 'at_greedy'), ('at_exh', 'ord_random'), ('at_exh', 'ord_shap'), ('at_exh', 'at_exh_min'), ('at_exh_min', 'cf_random')]
+
+
+def holm(ps):
+    order = np.argsort(ps); adj = [0.0] * len(ps); run_max = 0.0
+    for r, i in enumerate(order):
+        run_max = max(run_max, min(1.0, (len(ps) - r) * ps[i])); adj[i] = run_max
+    return adj
+
+
+for (ds, fname), Cr in CTL.items():
+    c = f'{DS[ds]}_c'
+    if fname == 'controls.json' and f'{c}_ord_shap_half_f1' in V:
+        CS_ = sorted(Cr)
+        rows = ['| Hardening | Records added (mean) | Groups changed (mean) | One group (%) | All groups (%) | Macro-F1 | Exhaustive (%) | Range over seeds | Any of the five (%) |',
+                '|---|---|---|---|---|---|---|---|---|']
+        for m in MROWS:
+            if f'{c}_{m}_f1' not in V:
+                continue
+            nadd = 0 if m == 'original' else np.mean([Cr[s]['n_added'][m] for s in CS_])
+            rows.append(f"| {MLAB[m]} | {nadd:.0f} | {V.get(f'{c}_{m}_k', '–')} | {V.get(f'{c}_{m}_k1', '–')} | {V.get(f'{c}_{m}_kall', '–')} | {V[f'{c}_{m}_f1']} | "
+                        f"{V[f'{c}_{m}_exhaustive']} | {V[f'{c}_{m}_exhaustive_seeds']} | {V[f'{c}_{m}_union5']} |")
+        tables[f'controls_mech_{DS[ds]}'] = '\n'.join(rows)
+        fam = [(x, y) for x, y in MPL if f'{c}_{x}_vs_{y}_exhaustive_p' in V]
+        rows = ['| A vs B | p (pooled) | p (Holm) | p (seeds) | A lower by, points [95% CI] | Equivalent (±2) | Seeds with A lower | Seeds significant, A / B better |',
+                '|---|---|---|---|---|---|---|---|']
+        for (x, y), pa in zip(fam, holm([V[f'{c}_{x}_vs_{y}_exhaustive_pval'] for x, y in fam])):
+            k = f'{c}_{x}_vs_{y}_exhaustive'
+            V[k + '_pholm'] = pfull(pa)
+            rows.append(f"| {MLAB[x]} vs {MLAB[y]} | " + test_cols(k, c) + ' |')
+        if fam:
+            tables[f'controls_mech_tests_{DS[ds]}'] = '\n'.join(rows)
+    if fname == 'controls_xgb.json':
+        cx = f'{DS[ds]}_cx'
+        rows = ['| Hardening | Groups changed (mean) | One group (%) | All groups (%) | Macro-F1 | Benign FPR (%) | Exhaustive (%) | Range over seeds | Any of the five (%) |',
+                '|---|---|---|---|---|---|---|---|---|']
+        for m in ('original', 'cf_random', 'at_greedy', 'ord_shap', 'ord_occl', 'ord_global', 'ord_random', 'ord_reverse',
+                  'top_rand', 'cf_kmatch', 'all_groups', 'cf_guided'):
+            if f'{cx}_{m}_f1' in V:
+                lab = 'none (deployed XGBoost)' if m == 'original' else MLAB[m]
+                rows.append(f"| {lab} | {V.get(f'{cx}_{m}_k', '–')} | {V.get(f'{cx}_{m}_k1', '–')} | {V.get(f'{cx}_{m}_kall', '–')} | "
+                            f"{V[f'{cx}_{m}_f1']} | {V[f'{cx}_{m}_fpr']} | "
+                            f"{V[f'{cx}_{m}_exhaustive']} | {V[f'{cx}_{m}_exhaustive_seeds']} | {V[f'{cx}_{m}_union5']} |")
+        tables[f'controls_xgb_{DS[ds]}'] = '\n'.join(rows)
+        # paired tests for XGBoost (Holm within the table), 2026-12-04
+        XPL = [('ord_shap', 'cf_random'), ('ord_occl', 'ord_shap'), ('ord_shap', 'ord_reverse'), ('ord_shap', 'ord_random'),
+               ('ord_random', 'cf_random'), ('ord_shap', 'cf_kmatch'), ('cf_kmatch', 'cf_random'), ('ord_shap', 'top_rand'),
+               ('top_rand', 'cf_random'), ('ord_shap', 'all_groups'), ('all_groups', 'cf_random')]
+        fam = [(x, y) for x, y in XPL if f'{cx}_{x}_vs_{y}_exhaustive_p' in V]
+        rows = ['| A vs B | p (pooled) | p (Holm) | p (seeds) | A lower by, points [95% CI] | Equivalent (±2) | Seeds with A lower | Seeds significant, A / B better |',
+                '|---|---|---|---|---|---|---|---|']
+        for (x, y), pa in zip(fam, holm([V[f'{cx}_{x}_vs_{y}_exhaustive_pval'] for x, y in fam])):
+            k = f'{cx}_{x}_vs_{y}_exhaustive'
+            V[k + '_pholm'] = pfull(pa)
+            rows.append(f"| {MLAB[x]} vs {MLAB[y]} | " + test_cols(k, cx) + ' |')
+        if fam:
+            tables[f'controls_xgb_tests_{DS[ds]}'] = '\n'.join(rows)
+# other defences of the main experiment (guided.json; any of the four searches)
+OLAB = {'original': 'none (deployed RF)', 'cf_random': 'unguided counterfactuals (reference)', 'copy': 'benign-copy control',
+        'copy_guided': 'SHAP-ordered copies (query-free)', 'remove_shap': 'remove top-attributed group', 'remove_all': 'remove all controllable features'}
+rows = ['| Dataset | Defence | Macro-F1 | Benign FPR (%) | Evasion, any of the four searches (%) (range over seeds) |', '|---|---|---|---|---|']
+for tag in PRETTY:
+    t = f'{tag}_g'
+    if f'{t}_original_f1' not in V:
+        continue
+    for m, lab in OLAB.items():
+        rows.append(f"| {PRETTY[tag]} | {lab} | {V[f'{t}_{m}_f1']} | {V[f'{t}_{m}_fpr']} | {V[f'{t}_{m}_union']} ({V[f'{t}_{m}_union_seeds']}) |")
+tables['other_defences'] = '\n'.join(rows)
+# per-seed exhaustive evasion (supplement)
+for (ds, fname), Cr in CTL.items():
+    CS = sorted(Cr)
+    tg = {'controls.json': 'controls_seeds', 'controls_2grp.json': 'controls_2grp', 'controls_xgb.json': 'controls_xgb_seeds'}[fname]   # fix 2026-12-05: XGBoost per-seed table overwrote the two-group table (S15)
+    rows = [f'| Hardening | ' + ' | '.join(f'seed {s}' for s in CS) + ' |', '|---|' + '---|' * len(CS)]
+    if fname != 'controls.json':
+        rows.append('| controllable groups kept | ' + ' | '.join(andjoin(GROUP_PRETTY.get(g, g) for g in Cr[s]['groups']) for s in CS) + ' |')
+    for m in MLAB:   # includes the mechanism arms (2026-12-03)
+        if m in Cr[CS[0]]['clean']:
+            rows.append(f'| {MLAB[m]} | ' + ' | '.join(f"{100 * Cr[s]['exhaustive'][m]['evasion']:.1f}" for s in CS) + ' |')
+    rows.append('| query records | ' + ' | '.join(str(Cr[s]['n_query']) for s in CS) + ' |')
+    tables[f'{tg}_{DS[ds]}'] = '\n'.join(rows)
+
+# SHAP background check (run_xai_guided_mech --bgcheck, TON-IoT seed 42): the per-record group order from the background
+# used in the paper against two other random backgrounds of the same size (25) and one of 200 records
+_bf = RG / 'TON_IoT' / 'seed42' / 'bgcheck.json'
+if _bf.exists():
+    _B = json.loads(_bf.read_text())
+    V['TON_bg_n'] = f"{_B['n']:,}"
+    _alt = [_B['agree'][k] for k in ('alt1_25', 'alt2_25')]
+    V['TON_bg_top1_alt'] = rng_str([100 * a['top1'] for a in _alt], 1)
+    V['TON_bg_same_alt'] = rng_str([100 * a['same'] for a in _alt], 0)
+    V['TON_bg_top1_200'] = f"{100 * _B['agree']['bg_200']['top1']:.1f}"
+    V['TON_bg_same_200'] = f"{100 * _B['agree']['bg_200']['same']:.0f}"
+# size vs evasion across the full-budget arms whose counterfactuals copy whole groups (internal review 2026-12-05)
+from scipy.stats import spearmanr as _sp
+V['eq_margin'] = f'{EQ_MARGIN:.0f}'
+for _c, _arms in (('TON_c', ('cf_random', 'ord_shap', 'ord_occl', 'ord_global', 'ord_random', 'ord_reverse', 'top_rand', 'cf_kmatch', 'all_groups', 'cf_guided',
+                             'at_exh', 'at_exh_min')),
+                  ('TON_cx', ('cf_random', 'ord_shap', 'ord_occl', 'ord_global', 'ord_random', 'ord_reverse', 'top_rand', 'cf_kmatch', 'all_groups', 'cf_guided'))):
+    _a = [m for m in _arms if f'{_c}_{m}_k' in V and f'{_c}_{m}_exhaustive' in V]
+    if len(_a) >= 5:
+        _r = _sp([float(V[f'{_c}_{m}_k']) for m in _a], [float(V[f'{_c}_{m}_exhaustive']) for m in _a])
+        V[f'{_c}_size_rho'] = f'{_r.correlation:.2f}'.replace('-', '−')
+        V[f'{_c}_size_rho_p'] = pfull(_r.pvalue)
+        V[f'{_c}_size_narms'] = str(len(_a))
 V['tables'] = tables
 # phrasing of all-zero counts (final review)
 _neg = [V.get(k) for k in ('TON_rf_ls_disc_neg', 'TON_cnn_ls_disc_neg', 'UNSW_rf_ls_disc_neg', 'UNSW_cnn_ls_disc_neg')]
