@@ -38,11 +38,11 @@ EXTRA = {
 # Elsevier: 3–5 highlights, each ≤ 85 characters including spaces (separate file). Written once results exist
 # (verify.py reports them as pending while this list is empty).
 HIGHLIGHTS = [
+    'Exact branch and bound over attacker actions shows search understated tree evasion',
     'Attacker may only pad, add packets, delay and set TTL; derived features recomputed',
     'Feature-space attacks overstated evasion, partly by breaking feature dependencies',
     'Network defence gains depended on the operating point and the decision rule',
-    'Tree augmentation cut TON-IoT evasion at the same false-positive rate',
-    'Unseen TTL values and destination replies still evaded the augmented trees',
+    'Tree augmentation cut TON-IoT evasion but not against unseen TTLs or replies',
 ]
 ABSTRACT_MAX_WORDS = 250
 
@@ -207,6 +207,12 @@ SUPP_CAPTIONS = {
             'the column "Undecided", left open by the box budget, so the exact ASR lies between "Exact" and "Exact" + '
             '"Undecided". Exact − search: flows evaded only by the exact evaluation. Run time: one model and seed, 4 '
             'CPU threads.'],
+    'S23': ['Packet-level check on CIC-IDS2017 (Friday capture, CICFlowMeter 4.0; Section S23). Each action at the full β = 0.5 '
+            'budget of the flow was applied to the packets of the flow and the packets were extracted again. No extra record: '
+            'the flow was not split into more records than the unmodified packets gave. Features: the selected features of '
+            'Table 2 without the four subflow features; error relative to the value the feature map of Section 3 predicts '
+            '(minimum 1 in the denominator). Same class: the undefended model (seed 0) assigned the predicted and the '
+            're-extracted features the same class. Destination acknowledgements are not part of the feature map.'],
     'S21': ['The primary family as specified before the operating-point experiments: ASR at the matched benign FPR (UNSW-NB15: volume and timing) with the undefended model under the class of highest probability as reference, and the tree augmentations on the strongest-attack ASR. Paired differences over seeds, Holm-adjusted within each dataset. The family reported in the main text (Section 4.4, Table 7) replaces the endpoint by the share missed or evaded and the reference by the undefended model under the same threshold rule.'],
 }
 

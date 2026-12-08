@@ -1455,6 +1455,12 @@ _cdv = HERE / 'cic_data_values.json'   # dataset-level CIC-IDS2017 counts (cic_d
 if _cdv.exists() and 'CICIDS2017_P2' in DSS:
     for _k, _v in json.loads(_cdv.read_text(encoding='utf-8')).items():
         V.setdefault(_k, _v)
+_pkv = HERE / 'packet_validation.json'   # packet-level check on CIC-IDS2017 (pcap_validation/paper_values.py, 2026-12-08)
+if _pkv.exists() and 'CICIDS2017_P2' in DSS:
+    _pk = json.loads(_pkv.read_text(encoding='utf-8'))
+    T['pktval'] = md(_pk.pop('pv_table'))
+    for _k, _v in _pk.items():
+        V.setdefault(_k, _v)
 (HERE / f'values{OUT}.json').write_text(json.dumps(V, indent=1, ensure_ascii=False), encoding='utf-8')
 (HERE / f'asr{OUT}.json').write_text(json.dumps(A, indent=1), encoding='utf-8')
 print(f'{RES}: {len(V) - 1} values, {len(T)} tables; models per dataset:', {ds: len(A[ds]) for ds in DSS})

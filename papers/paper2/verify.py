@@ -431,7 +431,7 @@ if 'CICIDS2017_P2_cnn_at_threat_prim_p' in V:
     lo1, hi1 = _civ(f'{_C}_cnn_at_threat_roc_s1_dpauc_ci'); lo2, hi2 = _civ(f'{_C}_cnn_at_threat_roc_s2_dpauc_ci')
     check(hi1 < 0 and lo2 < 0 < hi2, 'CIC: FPR-range gain under rule 1 only (as worded)')
     check(_p(f'{_C}_gb_augment_prim_p') >= 0.05 and _p(f'{_C}_rf_augment_prim_p') < 0.05
-          and 'not significantly for gradient-boosted trees on CIC-IDS2017' in src, 'CIC: GBDT augmentation not significant, RF significant')
+          and 'not significantly for boosted trees on CIC-IDS2017' in src, 'CIC: GBDT augmentation not significant, RF significant')
     check(_pc(f'{_C}_gb_augment_op_matched_e2e') > _pc(f'{_C}_gb_none_op_thr_e2e')
           and float(V[f'{_C}_gb_augment_op_own_test_fpr']) >= 1.8 * float(V[f'{_C}_gb_none_op_own_test_fpr'])
           and _pc(f'{_C}_rf_augment_op_matched_e2e') < _pc(f'{_C}_rf_none_op_thr_e2e'), 'CIC: matched-FPR tree results and doubled GBDT FPR (as worded)')
@@ -527,6 +527,26 @@ for m in ('cnn_none', 'gb_none'):
         dl = [x for x in dl if x is not None]
         _ok &= _st.mean(dl) * 1e-6 < o['dur_s']
 check(_ok and 'such as FTP brute force, slow denial of service and web attacks on CIC-IDS2017' in src, 'cost: CIC long-flow classes delayed by less than their duration')
+
+# packet-level check on CIC-IDS2017 (2026-12-08; pcap_validation/replay_cic.py + paper_values.py)
+print('packet-level check')
+if 'pv_n_flows' in V:
+    _f = lambda k: tuple(int(x) for x in V[k].split('/'))
+    _n = int(V['pv_n_flows'].replace(',', ''))
+    check(all(int(V[f'pv_{t}_intact']) == _n for t in ('pad', 'add', 'delay', 'all', 'all_rep'))
+          and 'no action split a flow into more records' in src, 'pv: no action split a flow')
+    check(int(V['pv_same_min']) >= _n - 1 and 'on at least {{pv_same_min}} of {{pv_n_flows}} flows' in src, 'pv: decisions agree')
+    check(_f('pv_add_portscan_within')[0] == _f('pv_add_portscan_within')[1]
+          and _f('pv_delay_portscan_within')[0] == _f('pv_delay_portscan_within')[1]
+          and _f('pv_add_bot_within')[0] > _f('pv_add_bot_within')[1] / 2 and _f('pv_add_ddos_within')[0] < _f('pv_add_ddos_within')[1] / 4
+          and 'all PortScan and most Bot flows but for few DDoS flows' in src, 'pv: per-class agreement as worded')
+    check(V['pv_cnn_none_x1_mod_fail_classes'].startswith('ddos') and ',' not in V['pv_cnn_none_x1_mod_fail_classes']
+          and '(all failures DDoS flows)' in src, 'pv: CNN failures all DDoS')
+    check(_f('pv_cnn_none_x1.5_mod')[0] < _f('pv_cnn_none_x1_mod')[0] and 'Larger actions did not help' in src, 'pv: scaling did not help')
+    check(int(V['pv_cnn_none_detected']) < _n / 2 and 'is not the version that produced the published records' in src,
+          'pv: exporter-version caveat stated')
+else:
+    pending.append('packet_validation.json missing')
 
 print(f'\n{len(fails)} failure(s), {len(pending)} pending')
 for f in fails:
