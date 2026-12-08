@@ -23,7 +23,7 @@ round-2 additions (review_r2_*.md; existing groups and results unchanged):
 Results: results_v3/<ds>/<tag>/seed<k>.json; models: models_v3/<ds>/<tag>/seed<k>.(keras|joblib).
 Run from `Papers pipeline/`: python -m experiments.paper2_adv_v2.run_adv_v3 --dataset D --group G
 """
-import argparse, base64, gc, itertools, json, sys, time
+import argparse, base64, gc, itertools, json, os, sys, time
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -33,10 +33,11 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from experiments.paper6_multimodal import run_p6_v2 as P6  # noqa: E402
 from experiments.baseline import run_p1_v2 as P1          # noqa: E402
+from experiments.paper2_adv_v2 import cic_space as CIC     # noqa: E402
 
 HERE = ROOT / 'experiments' / 'paper2_adv_v2'
 OUT, MOD = HERE / 'results_v3', HERE / 'models_v3'
-DATASETS = ('TON_IoT', 'UNSW_NB15')
+DATASETS = ('TON_IoT', 'UNSW_NB15', 'CICIDS2017_P2')
 SEEDS = (0, 1, 2, 3, 4)
 DEF_SEEDS = (0, 1, 2)
 BETAS = (0.1, 0.25, 0.5, 1.0, 2.0)
@@ -65,12 +66,30 @@ class Space:
         self.mm_min = r['scaler'].data_min_.astype(np.float64)[fi]
         rng_ = r['scaler'].data_range_[fi]
         self.mm_rng = np.where(rng_ > 0, rng_, 1.0).astype(np.float64)
+        # 2026-11-26 float32 fix: the models were trained and tested on the pipeline's features, i.e. MinMaxScaler applied
+        # to float32 raw data with a float32 result. grid() maps min-max features onto exactly that grid before any model
+        # decision (the zero-action map is then bit-identical to Xte); without it, off-grid float64 inputs flipped GBDT
+        # thresholds and QuantileTransformer ties (run_adv_v3_before_f32.py).
+        self.sc_scale = np.asarray(r['scaler'].scale_, np.float64)[fi]
+        self.sc_min = np.asarray(r['scaler'].min_, np.float64)[fi]
         self.qt = D['qt']
         self.floor_scale = 1.0
         self.reply = 0.0          # final review round 2: header bytes of one destination reply per added packet (0 = off)
         c = lambda n: self.names.index(n)
         s = lambda n: self.sel.index(n) if n in self.sel else None
-        if self.ds == 'TON_IoT':
+        self.cic = self.ds.startswith('CICIDS')
+        if self.cic:
+            self.k = 3
+            self.raw = dict(b=c('Total Length of Fwd Packets'), p=c('Total Fwd Packets'), d=c('Flow Duration'))
+            self.out = {}
+            self.floors = np.array([1000.0, 10.0, CIC.DUR_FLOOR])
+            self.has_ttl = False
+            self.cic_raw = {n: c(n) for n in CIC.COLS}
+            self.cic_out = {n: s(n) for n in CIC.CHANGED if s(n) is not None}
+            self.cic_obs = {n: c(n) for n in self.cic_out}
+            self.mutable = sorted(self.cic_out.values())
+            self.reply_raw, self.reply_out = {}, {}
+        elif self.ds == 'TON_IoT':
             self.k = 3
             self.raw = dict(b=c('src_bytes'), p=c('src_pkts'), d=c('duration'), ipb=c('src_ip_bytes'))
             self.out = dict(b=s('src_bytes'), p=s('src_pkts'), d=s('duration'), ipb=s('src_ip_bytes'))
@@ -107,8 +126,11 @@ class Space:
             self.ttl_cands = vals[np.argsort(-cnt)][:N_TTL].astype(np.float64)
             m = (R[:, c('dur')] > 0) & (R[:, c('sbytes')] > 0)
             self.load_ratio = float(np.median(R[m, c('sload')] / (8 * R[m, c('sbytes')] / R[m, c('dur')])))
-        need = ('b', 'load', 'mean', 'ack') if self.ds == 'UNSW_NB15' else ('b', 'p', 'd', 'ipb')
-        assert all(self.out[x] is not None for x in need), f'touched feature not selected: {self.out}'
+        if self.cic:
+            assert len(self.mutable) >= 3, f'too few attacker-dependent features selected: {self.cic_out}'
+        else:
+            need = ('b', 'load', 'mean', 'ack') if self.ds == 'UNSW_NB15' else ('b', 'p', 'd', 'ipb')
+            assert all(self.out[x] is not None for x in need), f'touched feature not selected: {self.out}'
 
     def _key(self, sttl, R):
         st_ = R[:, self.state_cols].argmax(1) if self.state_cols else np.zeros(len(R), int)
@@ -162,7 +184,13 @@ class Space:
         ab, ap, ad = A[:, 0], A[:, 1], A[:, 2]
         zero = 0 * ad
         ad = wh(p + ap >= 2, ad, zero)                    # a delay needs >= 2 packets
-        if self.ds == 'TON_IoT':
+        if self.cic:
+            v = {n: col(j) for n, j in self.cic_raw.items()}
+            v['_obs'] = {n: col(j) for n, j in self.cic_obs.items()}
+            A3 = tf.stack([ab, ap, ad], 1) if tf_ else np.stack([ab, ap, ad], 1)
+            for n, val in CIC.apply(v, A3, xp=tf if tf_ else np).items():
+                S[self.cic_out[n]] = val
+        elif self.ds == 'TON_IoT':
             ipb = col(rr['ipb'])
             h = wh(p > 0, (ipb - b) / mx(p, 1.0), 40.0 + zero)
             h = mn_(mx(h, 20.0 + zero), 60.0 + zero)
@@ -206,7 +234,29 @@ class Space:
         return tf.stack(cols, 1) if tf_ else np.stack(cols, 1)
 
     def minmax(self, S):
+        """raw selected features -> model features on the pipeline's float32 grid (float32 fix, 2026-11-26).
+        The continuous version, used only for gradients and widths, is minmax_cont."""
+        if not isinstance(S, np.ndarray):       # tensors: continuous path
+            return self.minmax_cont(S)
+        return self.grid_raw(S)
+
+    def minmax_cont(self, S):
         return (S - self.mm_min) / self.mm_rng
+
+    def grid_raw(self, S, cols=None):
+        """raw selected features -> the pipeline's float32 scaled values (sklearn MinMaxScaler on float32 input:
+        X *= scale_; X += min_, each step rounded to float32), returned as float64. Monotone non-decreasing."""
+        sc_, mn_ = (self.sc_scale, self.sc_min) if cols is None else (self.sc_scale[cols], self.sc_min[cols])
+        X = np.asarray(S, np.float64).astype(np.float32)
+        X = (X.astype(np.float64) * sc_).astype(np.float32)
+        X = (X.astype(np.float64) + mn_).astype(np.float32)
+        return X.astype(np.float64)
+
+    def grid(self, MM, cols=None):
+        """min-max features (float64) -> the pipeline grid; raw values are recovered to ~1e-16, far below the float32
+        half-ulp, so unmodified flows land exactly on their Xte values."""
+        rg, mn = (self.mm_rng, self.mm_min) if cols is None else (self.mm_rng[cols], self.mm_min[cols])
+        return self.grid_raw(np.asarray(MM, np.float64) * rg + mn, cols)
 
     def tf_quantile(self, X):
         import tensorflow as tf
@@ -290,6 +340,7 @@ class Model:
         self.kind, self.obj, self.sp, self.n_classes = kind, obj, space, n_classes
 
     def proba(self, MM):
+        MM = np.asarray(MM).astype(np.float32).astype(np.float64)   # float32 fix: models take float32 inputs (idempotent on the grid)
         outs = []
         for s in range(0, len(MM), 400000):
             X = MM[s:s + 400000]
@@ -623,7 +674,8 @@ def search(sp, model, R, G, beta, ttl_list, normal, chunk=None):
     Returns ok[n, T] (any candidate with that TTL option evades), first query index (T-major order, inf if none)
     and the cheapest successful volume-and-timing candidate (min over max(u), TTL unchanged)."""
     n, K, T = len(R), len(G), len(ttl_list)
-    chunk = chunk or max(1, 600000 // max(1, K))
+    # rows per batch (env P2_SEARCH_ROWS; per-flow results do not depend on it, only the peak memory does)
+    chunk = chunk or max(1, int(os.environ.get("P2_SEARCH_ROWS", 600000)) // max(1, K))
     ok = np.zeros((n, T), bool); first = np.full(n, np.inf); best_cost = np.full(n, np.inf); best_k = np.full(n, -1)
     cost = G.max(1)
     for s in range(0, n, chunk):
@@ -735,7 +787,7 @@ def evaluate_attacks(D, sp, model, idx, seed, white_box=None, surrogate=None, li
         return out
     per_class = lambda ev: {D['classes'][c]: float(ev[yd == c].mean()) for c in cls}
     ttl_list = [None] + (list(sp.ttl_cands) if sp.has_ttl else [])
-    nr = 120 if sp.ds == 'TON_IoT' else 48
+    nr = 120 if sp.k == 3 else 48
     frac = lambda ev: float(np.mean(ev)) if len(ev) else float('nan')
     t0 = time.time()
     GRID = {}
@@ -1002,6 +1054,10 @@ def main():
             MM0 = sp.minmax(sp.selected(D['raw']['Rte'][idx].astype(np.float64), np.zeros((len(idx), sp.k))))
             err = np.abs(MM0 - D['Xte'][idx]).max()
             assert err < 1e-3, f'feature map mismatch {err}'
+            n_off = int((MM0 != D['Xte'][idx]).sum())   # float32 fix: 0 where the map is exact (TON-IoT, CIC-IDS2017)
+            print(f'   zero-action grid entries differing from Xte: {n_off}', flush=True)
+            if ds != 'UNSW_NB15':
+                assert n_off == 0, f'zero-action features not bit-identical to Xte ({n_off} entries)'
             sfx = {0: ''}.get(split, f'_split{split}') + ('_nottl' if a.group == 'nottl' else '')
             (OUT / ds).mkdir(parents=True, exist_ok=True)
             meta = OUT / ds / f'attack_set{sfx}.json'

@@ -79,7 +79,9 @@ def feasible(sp, R, A, cap):
     A = A.copy()
     capp = np.floor(cap[:, 1] + 1e-9)
     ap = np.minimum(np.round(A[:, 1]), capp)
-    if sp.ds == 'TON_IoT':          # payload bytes, MSS 1460
+    if getattr(sp, 'cic', False):   # CIC map already limits padding to the MSS of the existing packets
+        need = np.zeros(len(R))
+    elif sp.ds == 'TON_IoT':        # payload bytes, MSS 1460
         C = np.maximum(1460.0 * p, b)
         need = np.ceil(np.maximum(0.0, b + A[:, 0] - C) / 1460.0 - 1e-9)
     else:                           # sbytes include headers; at most 1500 bytes per packet
@@ -115,7 +117,7 @@ def feas_search(sp, model, R, G, beta, ttl_list, normal):
 def light_attack(sp, model, Rd, seed, normal, ttl_list, ada=True):
     """grid (standard candidates) + adaptive search on the flows it misses, beta 0.5; returns per-flow success
     (volume and timing only, and with the TTL)"""
-    nr = 120 if sp.ds == 'TON_IoT' else 48
+    nr = 120 if sp.k == 3 else 48
     G = V3.unit_grid(sp.k, nr, seed + V3.EVAL_OFF)
     ok, _, _, _ = V3.search(sp, model, Rd, G, 0.5, ttl_list, normal)
     vol, both = ok[:, 0].copy(), ok.any(1).copy()
@@ -133,7 +135,7 @@ def part_union(D, sp, model, res, Rd, yd, seed, normal, ttl_list):
     n = len(Rd)
     sa = unpack(res['ev_strongest_b0.5'], n); sv = unpack(res['ev_strongest_volume_b0.5'], n)
     out = {'strongest_b0.5': float(sa.mean()), 'strongest_volume_b0.5': float(sv.mean())}
-    nr = 120 if sp.ds == 'TON_IoT' else 48
+    nr = 120 if sp.k == 3 else 48
     add_a, add_v = np.zeros(n, bool), np.zeros(n, bool)
     G = V3.unit_grid(sp.k, 24, seed + V3.DENSE_OFF)
     ok, _, _, _ = V3.search(sp, model, Rd, G, 0.5, ttl_list, normal)
@@ -146,7 +148,7 @@ def part_union(D, sp, model, res, Rd, yd, seed, normal, ttl_list):
         P0 = np.zeros((n, sp.k))
         for t in range(1, 256):
             add_a |= model.proba(sp.minmax(sp.selected(Rd, P0, sp.ttl_columns(Rd, float(t))))).argmax(1) == normal
-    if sp.ds == 'TON_IoT':
+    if not sp.has_ttl:
         sv = sv | sa          # no TTL action: the white-box attack counts as volume and timing
     pa, pv = sa | add_a, sv | add_v
     out.update({'strongest_plus_b0.5': float(pa.mean()), 'strongest_plus_volume_b0.5': float(pv.mean()),
@@ -156,25 +158,83 @@ def part_union(D, sp, model, res, Rd, yd, seed, normal, ttl_list):
 
 
 
+MAX_PATTERNS = 3 ** 8
+
+
+def sign_patterns(m, vals, seed):
+    """every pattern in vals^m when there are at most 3^8 (TON-IoT, UNSW-NB15: exhaustive, as before); otherwise
+    (CIC-IDS2017, 18 mutable features) a fixed sample of 3^8 patterns: the three constant patterns, the 2m patterns
+    that move one feature to an outer value, half the rest drawn from the two outer values only (corners) and half from
+    all three values. The CIC feature-space reference is therefore a sampled, not exhaustive, search."""
+    if len(vals) ** m <= MAX_PATTERNS:
+        return np.array(list(itertools.product(vals, repeat=m)), float)
+    lo, mid, hi = vals
+    rng = np.random.default_rng(seed)
+    P = [np.full(m, mid), np.full(m, lo), np.full(m, hi)]
+    for j in range(m):
+        for v in (lo, hi):
+            q = np.full(m, mid); q[j] = v; P.append(q)
+    n_rest = MAX_PATTERNS - len(P)
+    P += list(rng.choice((lo, hi), (n_rest // 2, m)))
+    P += list(rng.choice(vals, (n_rest - n_rest // 2, m)))
+    P = np.unique(np.array(P, float), axis=0)
+    return P
+
+
+FS_ROWS = 100000   # rows per proba() call in part_fs (2026-12-08; was one call, len(MMd) rows, per pattern)
+
+
+def _fs_inputs(MMd, mut, eps, signs, pats, kind_idx):
+    """inputs for corner signs (kind 0) or mutable-feature patterns (kind 1), exactly as the unbatched loop built them"""
+    out = []
+    for k, i in kind_idx:
+        if k == 0:
+            out.append(np.clip(MMd + eps * signs[i], 0, 1))
+        else:
+            X = MMd.copy(); X[:, mut] = np.clip(X[:, mut] + eps * pats[i], 0, 1)
+            out.append(X)
+    return out
+
+
+def _fs_eps(model, MMd, mut, eps, signs, pats, inc, normal):
+    """corner search and mutable-pattern search at one eps. Batched: about FS_ROWS rows per proba() call. A spread sample
+    is re-evaluated one input per call, as the original loop did; on any difference the whole eps is recomputed
+    unbatched, so the result never depends on the batching."""
+    n = len(MMd)
+    jobs = [(0, i) for i in range(len(signs))] + [(1, i) for i in range(len(pats))]
+    ev, chunk = {}, max(1, FS_ROWS // max(n, 1))
+    for c in range(0, len(jobs), chunk):
+        part = jobs[c:c + chunk]
+        e = model.proba(np.concatenate(_fs_inputs(MMd, mut, eps, signs, pats, part))).argmax(1) == normal
+        for j, key in enumerate(part):
+            ev[key] = e[j * n:(j + 1) * n]
+    sample = jobs[::max(1, len(jobs) // 24)][:24] + [jobs[-1]]
+    same = all(np.array_equal(model.proba(X).argmax(1) == normal, ev[key])
+               for key, X in zip(sample, _fs_inputs(MMd, mut, eps, signs, pats, sample)))
+    if not same:
+        print(f'  fs eps={eps}: batched evaluation differs on the check sample; recomputing unbatched', flush=True)
+        ev = {key: model.proba(X).argmax(1) == normal for key, X in
+              ((key, _fs_inputs(MMd, mut, eps, signs, pats, [key])[0]) for key in jobs)}
+    evc, evm, evi = np.zeros(n, bool), np.zeros(n, bool), np.zeros(n, bool)
+    for i in range(len(signs)):
+        evc |= ev[(0, i)]
+    for i in range(len(pats)):
+        evm |= ev[(1, i)]
+        if inc[i]:
+            evi |= ev[(1, i)]
+    return evc, evm, evi
+
+
 def part_fs(D, sp, model, Rd, MMd, seed, normal, white_box):
     out = {}
     rng = np.random.default_rng(seed + 4100)
     mut = list(sp.mutable)
-    pats = np.array(list(itertools.product((-1.0, 0.0, 1.0), repeat=len(mut))))
+    pats = sign_patterns(len(mut), (-1.0, 0.0, 1.0), seed + 4150)
     inc = (pats >= 0).all(1)
     mask = np.zeros(MMd.shape[1]); mask[mut] = 1
     for eps in EPS_R2:
-        evc = np.zeros(len(MMd), bool)
-        for _ in range(128):
-            s = rng.choice((-1.0, 1.0), MMd.shape[1])
-            evc |= model.proba(np.clip(MMd + eps * s, 0, 1)).argmax(1) == normal
-        evm, evi = np.zeros(len(MMd), bool), np.zeros(len(MMd), bool)
-        for pi, pat in enumerate(pats):
-            X = MMd.copy(); X[:, mut] = np.clip(X[:, mut] + eps * pat, 0, 1)
-            e = model.proba(X).argmax(1) == normal
-            evm |= e
-            if inc[pi]:
-                evi |= e
+        signs = [rng.choice((-1.0, 1.0), MMd.shape[1]) for _ in range(128)]   # same draws, same order as before
+        evc, evm, evi = _fs_eps(model, MMd, mut, eps, signs, pats, inc, normal)
         out[f'bb_corners_e{eps}'] = float(evc.mean())
         out[f'bb_mut_e{eps}'] = float(evm.mean()); out[f'bb_mut_inc_e{eps}'] = float(evi.mean())
         fs_all, fs_mut = evc | evm, evm.copy()
@@ -244,7 +304,7 @@ def part_roc(D, sp, model, idx, seed, normal, ttl_list):
         Q = P.copy(); Q[:, normal] = -1
         return P[:, normal], 1.0 - Q.max(1)
     c1, c2 = scores(model.proba(sp.minmax(sp.selected(R, np.zeros((n, sp.k))))))
-    nr = 120 if sp.ds == 'TON_IoT' else 48
+    nr = 120 if sp.k == 3 else 48
     G = V3.unit_grid(sp.k, nr, seed + V3.EVAL_OFF)
     K = len(G)
     best = {f'{r}_{w}': np.full(n, -np.inf) for r in ('s1', 's2') for w in ('vol', 'both')}
@@ -359,7 +419,7 @@ def part_relax(sp, model, res, Rd, MMd, seed, normal):
         lo, hi = np.minimum(lo, X), np.maximum(hi, X)
     lo, hi = np.clip(lo, 0, 1), np.clip(hi, 0, 1)
     ev, evc = np.zeros(n, bool), np.zeros(n, bool)
-    for pat in itertools.product((0, 1, 2), repeat=len(mut)):
+    for pat in sign_patterns(len(mut), (0, 1, 2), seed + 7150).astype(int):
         X = MMd.copy()
         for j, c in enumerate(pat):
             if c != 1:
@@ -381,7 +441,7 @@ def part_relax(sp, model, res, Rd, MMd, seed, normal):
 
 
 def part_feas(sp, model, Rd, seed, normal, ttl_list):
-    nr = 120 if sp.ds == 'TON_IoT' else 48
+    nr = 120 if sp.k == 3 else 48
     G = V3.unit_grid(sp.k, nr, seed + V3.EVAL_OFF)
     ok0, _, _, _ = V3.search(sp, model, Rd, G, 0.5, ttl_list, normal)
     ok1 = feas_search(sp, model, Rd, G, 0.5, ttl_list, normal)
@@ -394,7 +454,7 @@ def part_reply(sp, model, Rd, seed, normal, ttl_list):
     """final review round 2 (referee major 3): beta 0.5 grid (same candidates as 'feas') with one destination reply of
     40 header bytes per added packet (TON-IoT: dst_pkts and dst_ip_bytes; UNSW-NB15: dbytes and dload); connection
     state unchanged. Compared with the same grid without replies."""
-    nr = 120 if sp.ds == 'TON_IoT' else 48
+    nr = 120 if sp.k == 3 else 48
     G = V3.unit_grid(sp.k, nr, seed + V3.EVAL_OFF)
     ok0, _, _, _ = V3.search(sp, model, Rd, G, 0.5, ttl_list, normal)
     sp.reply = 40.0

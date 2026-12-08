@@ -13,6 +13,7 @@ physical feasibility (feas), tree saturation (sat). Primary Holm family: see PRI
 """
 import base64
 import json
+import math
 import os
 import statistics as st
 from pathlib import Path
@@ -23,8 +24,12 @@ from scipy import stats
 HERE = Path(__file__).resolve().parent
 RES = Path(os.environ.get('P2_RES', HERE.parents[1] / 'experiments' / 'paper2_adv_v2' / 'results_v3'))
 SMOKE = 'smoke' in RES.name
-DSS = ('TON_IoT', 'UNSW_NB15')
-DSN = {'TON_IoT': 'TON-IoT', 'UNSW_NB15': 'UNSW-NB15'}
+DSS = ('TON_IoT', 'UNSW_NB15', 'CICIDS2017_P2') if os.environ.get('P2_CIC', '1') == '1' else ('TON_IoT', 'UNSW_NB15')
+if os.environ.get('P2_DSS'):   # preview on finished datasets only, e.g. P2_DSS=TON_IoT P2_OUT=_ton
+    DSS = tuple(os.environ['P2_DSS'].split(','))
+DSN = {'TON_IoT': 'TON-IoT', 'UNSW_NB15': 'UNSW-NB15', 'CICIDS2017_P2': 'CIC-IDS2017'}
+NOTTL = {'TON_IoT', 'CICIDS2017_P2'}   # no TTL action: volume-and-timing = all actions
+OUT = os.environ.get('P2_OUT', '')   # suffix for preview runs, e.g. _preview -> values_preview.json
 SEEDS5, SEEDS3 = (0, 1, 2, 3, 4), (0, 1, 2)
 if SMOKE:
     SEEDS5 = SEEDS3 = (0,)
@@ -41,9 +46,9 @@ NAME = {'cnn_none': 'CNN', 'mlp_none': 'MLP', 'rf_none': 'RF', 'gb_none': 'GBDT'
         'cnn_clean_loop': 'CNN, clean loop', 'cnn_at_all': 'CNN, AT-all', 'cnn_ccat': 'CNN, CCAT',
         'cnn_at_threat': 'CNN, AT-threat', 'cnn_trades': 'CNN, TRADES', 'mlp_at_threat': 'MLP, AT-threat',
         'rf_augment': 'RF, augmented', 'gb_augment': 'GBDT, augmented', 'rf_augment2': 'RF, augmented ×2',
-        'gb_augment2': 'GBDT, augmented ×2', 'rf_augment_nodelay': 'RF, augmented w/o delay',
-        'gb_augment_nodelay': 'GBDT, augmented w/o delay', 'rf_augment_nobytes': 'RF, augmented w/o bytes',
-        'gb_augment_nobytes': 'GBDT, augmented w/o bytes', 'cnn_at_all_bpda': 'CNN, AT-all (BPDA)',
+        'gb_augment2': 'GBDT, augmented ×2', 'rf_augment_nodelay': 'RF, augmented without delays',
+        'gb_augment_nodelay': 'GBDT, augmented without delays', 'rf_augment_nobytes': 'RF, augmented without byte padding',
+        'gb_augment_nobytes': 'GBDT, augmented without byte padding', 'cnn_at_all_bpda': 'CNN, AT-all (BPDA)',
         'cnn_at_all_e0.02': 'CNN, AT-all, ε = 0.02', 'cnn_at_all_e0.1': 'CNN, AT-all, ε = 0.1',
         'cnn_at_threat_b0.25': 'CNN, AT-threat, β = 0.25', 'cnn_at_threat_b1.0': 'CNN, AT-threat, β = 1',
         'cnn_at_threat_cs': 'CNN, AT-threat, corner start'}
@@ -101,7 +106,7 @@ def runs(ds, m, seeds=None):
     if key not in _cache:
         P = [RES / ds / m / f'seed{s}.json' for s in seeds]
         R = [json.loads(p.read_text()) for p in P] if all(p.exists() for p in P) else None
-        if R and ds == 'TON_IoT':   # no TTL action: volume-only = all actions (review round 3, numbers E4)
+        if R and ds in NOTTL:   # no TTL action: volume-only = all actions (review round 3, numbers E4)
             for r in R:
                 for a in ('strongest_b0.5', 'ev_strongest_b0.5', 'strongest_b0.5_per_class'):
                     if a in r:
@@ -164,6 +169,14 @@ T['actions'] = md([
     ['UNSW-NB15', 'delay packets', 'β(duration + 1 s)', 'flows with ≥ 2 packets', 'sload; dload'],
     ['UNSW-NB15', 'delay acknowledgements', 'β(ACK delay + 0.1 s)', 'flows with a handshake (ackdat > 0)', 'ackdat'],
     ['UNSW-NB15', 'choose initial TTL', 'none (any value 1–255)', 'all flows', 'sttl; ct_state_ttl'],
+    ['CIC-IDS2017', 'add payload bytes', 'β(bytes + 1,000)', 'flows whose largest forward payload is below 1,460 bytes',
+     'Total Length of Fwd Packets; Subflow Fwd Bytes; Fwd Packet Length Max and Mean; Avg Fwd Segment Size; Packet Length '
+     'Mean, Std and Variance; Average Packet Size; Flow Bytes/s'],
+    ['CIC-IDS2017', 'add packets', 'β(packets + 10)', 'all flows',
+     'Subflow Fwd Packets; Fwd Header Length; the byte and packet-length features above; Flow IAT Mean, Std and Max; '
+     'Fwd IAT Mean and Max; Flow Bytes/s; Bwd Packets/s'],
+    ['CIC-IDS2017', 'delay packets', 'β(duration + 1 s)', 'flows with ≥ 2 forward packets',
+     'Flow IAT Mean, Std and Max; Fwd IAT Mean and Max; Flow Bytes/s; Bwd Packets/s'],
 ])
 
 # ── attack sets ──────────────────────────────────────────────────────────────
@@ -271,8 +284,8 @@ def cell(k, att, sdv=True):
     return f"{v} ± {V[f'{k}_{att}_sdpp']}" if sdv else v
 
 
-rows = [['Dataset', 'Model', 'Grid, volume only', 'Grid + adaptive, volume only',
-         'Strong white-box PGD', 'Transfer from CNN', 'Strongest, volume only', 'Strongest, all actions [95% CI]']]
+rows = [['Dataset', 'Model', 'Grid, volume and timing', 'Grid + adaptive, volume and timing',
+         'Strong white-box PGD', 'Transfer from CNN', 'Strongest, volume and timing', 'Strongest, all actions [95% CI]']]
 for ds in DSS:
     for m in BASE:
         k = f'{ds}_{m}'
@@ -285,7 +298,7 @@ for ds in DSS:
 T['asr'] = md(rows)
 
 # end-to-end view: share of all attack flows classified benign, and prevalence-weighted ASR
-rows = [['Dataset', 'Model', 'Missed before attack', 'Overall evasion, volume only', 'Overall evasion, all actions',
+rows = [['Dataset', 'Model', 'Missed before attack', 'Missed or evaded, volume and timing', 'Missed or evaded, all actions',
          'Prevalence-weighted ASR, all actions']]
 for ds in DSS:
     for m in BASE:
@@ -321,7 +334,7 @@ for ds in DSS:
         V[f'{ds}_adaptive_gain_range'] = f'{100 * min(g2):.1f}–{100 * max(g2):.1f} pp'
 
 # per-action ablation and budget floors (beta 0.5, TTL unchanged)
-rows = [['Dataset', 'Model', 'Bytes only', 'Packets only', 'Delays only', 'Bytes + packets', 'All (volume only)',
+rows = [['Dataset', 'Model', 'Bytes only', 'Packets only', 'Delays only', 'Bytes + packets', 'All (volume and timing)',
          'Floors × 0', 'Floors × 0.5', 'Floors × 2']]
 for ds in DSS:
     for m in BASE:
@@ -333,7 +346,12 @@ for ds in DSS:
 T['ablation'] = md(rows)
 
 # cheapest successful action (median over flows, seed 0 = representative; all seeds averaged)
-rows = [['Dataset', 'Model', 'Class', 'Seeds', 'Share of budget', 'Bytes', 'Packets', 'Delay (s)']]
+rows = [['Dataset', 'Model', 'Class', 'Seeds', 'Share of budget', 'Bytes', 'Packets', 'Delay (s)',
+         'Original flow: bytes / packets / duration (s)', 'Bytes added ÷ original bytes', 'Delay ÷ original duration']]
+MINCOST = []
+_cpc = HERE / 'cost_per_class.json'      # original forward bytes, packets, duration of the evaded flows (cost_per_class.py)
+CPC = json.loads(_cpc.read_text(encoding='utf-8')) if _cpc.exists() else {}
+REL = []
 for ds in DSS:
     for m in ('cnn_none', 'gb_none'):
         R = runs(ds, m)
@@ -349,22 +367,65 @@ for ds in DSS:
             if bf is None:
                 continue
             ns = sum(x.get('budget_frac') is not None for x in vals)
-            rows.append([DSN[ds], NAME[m], c, str(ns), f'{bf:.2f}', f"{g('bytes'):,.0f}", f"{g('pkts'):.1f}", f"{g('delay_s'):.2f}"])
+            dsec = g('delay_s') * (1e-6 if ds == 'CICIDS2017_P2' else 1.0)   # CIC actions are in microseconds
+            o = CPC.get(ds, {}).get(m, {}).get(c)
+            if o:
+                rb = g('bytes') / o['bytes'] if o['bytes'] >= 1 else None
+                rd = dsec / o['dur_s'] if o['dur_s'] >= 1e-3 else None
+                orig = f"{o['bytes']:,.0f} / {o['pkts']:.1f} / {o['dur_s']:.3f}"
+                rel = ['no payload' if rb is None else f'{rb:,.1f}', '< 1 ms' if rd is None else f'{rd:,.1f}']
+                if ns >= 3:
+                    REL.append((ds, m, c, rb, rd))
+            else:
+                orig, rel = '–', ['–', '–']
+            rows.append([DSN[ds], NAME[m], c, str(ns), f'{bf:.2f}', f"{g('bytes'):,.0f}", f"{g('pkts'):.1f}", f"{dsec:.2f}",
+                         orig] + rel)
+            if ns >= 3:     # network-unit cost of the cheapest evasion, classes evaded on at least three seeds (Section 5.3)
+                MINCOST.append((g('bytes'), g('pkts'), dsec, ds, c))
 T['minaction'] = md(rows)
+if REL:
+    # a duration below 1 ms or no payload counts as 'more than tenfold' (the added amount dwarfs the flow)
+    big = [x for x in REL if x[4] is None or x[4] >= 10]
+    V['rel_n_pairs'] = str(len(REL))
+    V['rel_n_dur10'] = str(len(big))
+    V['rel_n_nopayload'] = str(sum(x[3] is None for x in REL))
+    small = [x[4] for x in REL if x[4] is not None and x[4] < 1]
+    V['rel_n_dur_below1'] = str(len(small))
+if MINCOST:
+    _b, _p, _d, _, _ = zip(*MINCOST)
+    for ds in DSS:
+        xs = [x for x in MINCOST if x[3] == ds]
+        if xs:
+            top = max(xs, key=lambda x: x[2])
+            V[f'{ds}_mincost_delay_max'] = f'{top[2]:.2f}'
+            V[f'{ds}_mincost_delay_argmax'] = top[4]
+    V['mincost_bytes_range'] = f'{min(_b):,.0f}–{max(_b):,.0f}'
+    V['mincost_pkts_range'] = f'{min(_p):.1f}–{max(_p):.1f}'
+    V['mincost_delay_range'] = f'{min(_d):.2f}–{max(_d):.2f}'
+    V['mincost_bytes_max'] = max(_b)
+    V['mincost_pkts_ceil'] = str(math.floor(max(_p)) + 1)
+
+# undefended volume-and-timing ASR on seeds 0-2 (to match the 3-seed detectors without TTL features); computed before
+# the TTL table, which shows both on the same seeds (desk review 2026-12-06)
+for m in BASE:
+    R = runs('UNSW_NB15', m, SEEDS3)
+    if R:
+        V[f'UNSW_NB15_{m}_strongest_volume_b0.5_s3'] = pct(st.mean(r['strongest_volume_b0.5'] for r in R))
+        V[f'UNSW_NB15_{m}_bb_volume_b0.5_s3'] = pct(st.mean(r['bb_volume_b0.5'] for r in R))
 
 # UNSW-NB15: TTL artefact (candidates vs unseen values, and detectors without TTL features)
 ds = 'UNSW_NB15'
 rows = [['Model', 'TTL only, candidates', 'TTL only, unseen values', 'TTL only, any of 1–255', 'Clean macro-F1 without TTL features',
-         'Grid, volume only, with TTL features', 'Grid, volume only, without TTL features',
-         'Strongest, volume only, without TTL features']]
+         'Grid, volume and timing, with TTL features', 'Grid, volume and timing, without TTL features',
+         'Strongest, volume and timing, with TTL features (same seeds)', 'Strongest, volume and timing, without TTL features']]
 for m in ('cnn_none', 'rf_none', 'gb_none', 'mlp_none'):
     k = f'{ds}_{m}'
     if k + '_bb_ttl_only' not in V:
         continue
     kn = f'{ds}_{m}_nottl'
     rows.append([NAME[m], V[k + '_bb_ttl_only'], V.get(k + '_bb_ttl_only_unseen', '–'), V.get(k + '_bb_ttl_only_all', '–'),
-                 V.get(kn + '_f1', '–'), V[k + '_bb_volume_b0.5'], V.get(kn + '_bb_volume_b0.5', '–'),
-                 V.get(kn + '_strongest_volume_b0.5', '–')])   # same definition as Table 5 (numbers E5)
+                 V.get(kn + '_f1', '–'), V.get(k + '_bb_volume_b0.5_s3', '–'), V.get(kn + '_bb_volume_b0.5', '–'),
+                 V.get(k + '_strongest_volume_b0.5_s3', '–'), V.get(kn + '_strongest_volume_b0.5', '–')])   # same definition as Table 5 (numbers E5)
     if kn + '_f1' in V:
         V[f'{k}_nottl_df1'] = sgn(st.mean(A[ds][m + '_nottl']['macro_f1']) - st.mean(A[ds][m]['macro_f1'][:3]))
 T['ttl'] = md(rows)
@@ -390,16 +451,16 @@ for ds in DSS:
         V[f'{ds}_nets_gt_trees_all_{att}'] = str(all(d > 0 and pa < 0.05 for _, _, d, pa in [(f[0], f[1], f[2], a) for f, a in zip(fam, adj)]))
         V[f'{ds}_nets_lt_trees_all_{att}'] = str(all(d < 0 and pa < 0.05 for _, _, d, pa in [(f[0], f[1], f[2], a) for f, a in zip(fam, adj)]))
 rows = [['Dataset', 'Attack', 'CNN − RF', 'CNN − GBDT', 'MLP − RF', 'MLP − GBDT']]
-ATTN = {'strongest_b0.5': 'Strongest, all actions', 'strongest_volume_b0.5': 'Strongest, volume only',
-        'bb_volume_b0.5': 'Grid, volume only, β = 0.5', 'bb_both_b0.5': 'Grid, both, β = 0.5', 'bb_volume_b2.0': 'Grid, volume only, β = 2'}
+ATTN = {'strongest_b0.5': 'Strongest, all actions', 'strongest_volume_b0.5': 'Strongest, volume and timing',
+        'bb_volume_b0.5': 'Grid, volume and timing, β = 0.5', 'bb_both_b0.5': 'Grid, all actions, β = 0.5', 'bb_volume_b2.0': 'Grid, volume and timing, β = 2'}
 rows2 = [rows[0]]
 for ds in DSS:
     for att in ATTN:
         if f'{ds}_cnn_none_vs_rf_none_{att}' not in V:
             continue
-        if ds == 'TON_IoT' and att in ('strongest_volume_b0.5', 'bb_both_b0.5'):   # identical on TON-IoT (no TTL action)
+        if ds in NOTTL and att in ('strongest_volume_b0.5', 'bb_both_b0.5'):   # identical on TON-IoT (no TTL action)
             continue
-        row = [DSN[ds], ATTN[att] if ds == 'UNSW_NB15' else ATTN[att].replace(', all actions', '').replace(', volume only', '')] + \
+        row = [DSN[ds], ATTN[att] if ds == 'UNSW_NB15' else ATTN[att].replace(', all actions', '').replace(', volume and timing', '')] + \
               [f"{V[f'{ds}_{n}_vs_{t}_{att}']} (p {V[f'{ds}_{n}_vs_{t}_{att}_p']})" for n in ('cnn_none', 'mlp_none') for t in ('rf_none', 'gb_none')]
         (rows if att.startswith('strongest') else rows2).append(row)
 T['nettree'] = md(rows)
@@ -448,7 +509,7 @@ def paired(ds, m, ref, att, key='asr'):
 
 ROWM = []
 rows = [['Dataset', 'Model', 'Seeds', 'Clean macro-F1', 'Δ clean vs undefended', 'Rare-class F1', 'Benign FPR',
-         'Strongest ASR, all actions', 'Undefended, same seeds', 'Δ vs undefended', 'Δ vs clean loop', 'Strongest ASR, volume only']]
+         'Strongest ASR, all actions', 'Undefended, same seeds', 'Δ vs undefended', 'Δ vs clean loop', 'Strongest ASR, volume and timing']]
 for ds in DSS:
     for m in BASE + DEF:
         k = f'{ds}_{m}'
@@ -465,7 +526,7 @@ for ds in DSS:
                     V[k + nm] = sgn(r[0])
             for att in ('strongest_b0.5', 'strongest_volume_b0.5', 'bb_both_b0.5', 'bb_volume_b0.5', 'bb_ttl_only',
                         'bb_both_b2.0', 'wbs_action_b0.5', 'ad_none_b0.5', 'ad_free_b0.5', 'bb_unconstrained_e0.05'):
-                if ds == 'TON_IoT' and att in DUP_TON:
+                if ds in NOTTL and att in DUP_TON:
                     continue
                 r = paired(ds, m, UNDEF[m], att)
                 if r:
@@ -479,7 +540,7 @@ for ds in DSS:
                 da = V[f'{k}_d_strongest_b0.5']
             if m.startswith('cnn_') and m != 'cnn_clean_loop':
                 for att in ('strongest_b0.5', 'strongest_volume_b0.5', 'bb_both_b0.5'):
-                    if ds == 'TON_IoT' and att in DUP_TON:
+                    if ds in NOTTL and att in DUP_TON:
                         continue
                     r = paired(ds, m, 'cnn_clean_loop', att)
                     if r:
@@ -503,7 +564,7 @@ D2D = [('cnn_at_threat', o) for o in ('cnn_at_all', 'cnn_ccat', 'cnn_trades', 'c
 for ds in DSS:
     for m, o in D2D:
         for att in ('strongest_b0.5', 'strongest_volume_b0.5', 'bb_both_b0.5', 'ad_free_b0.5', 'ad_none_b0.5', 'bb_only_delay_b0.5'):
-            if ds == 'TON_IoT' and att in DUP_TON:
+            if ds in NOTTL and att in DUP_TON:
                 continue
             r = paired(ds, m, o, att)
             if r:
@@ -536,14 +597,15 @@ for ds in DSS:
         V[f'{ds}_best_netdef'] = NAME[best]
         V[f'{ds}_best_netdef_asr'] = V[f'{ds}_{best}_strongest_b0.5']
     for q in ('drare', 'dfpr'):
-        xs = [fl(V[f'{ds}_{m}_{q}']) for m in NETDEF if f'{ds}_{m}_{q}' in V]
+        xs = [fl(V[f'{ds}_{m}_{q}']) for m in NETDEF if m != 'cnn_at_all_bpda' and f'{ds}_{m}_{q}' in V]
         if xs:
             V[f'{ds}_net_{q}_range'] = f'{sgn(min(xs))} to {sgn(max(xs))}'
     td = [m for m in TREEDEF if f'{ds}_{m}_d_strongest_b0.5' in V]
     if td:
         xs = [fl(V[f'{ds}_{m}_d_strongest_b0.5']) for m in td]
         V[f'{ds}_treedef_dstrongest_range'] = f'{sgn(min(xs), 1)} to {sgn(max(xs), 1)} pp'
-tm = [abs(fl(V[f'{ds}_{m}_{q}'])) for ds in DSS for m in TREEDEF for q in ('drare', 'dfpr', 'dclean') if f'{ds}_{m}_{q}' in V]
+tm = [abs(fl(V[f'{ds}_{m}_{q}'])) for ds in DSS for m in ('rf_augment', 'gb_augment') for q in ('drare', 'dfpr', 'dclean')
+      if f'{ds}_{m}_{q}' in V]
 if tm:
     V['tree_aug_max_abs_change'] = f'{max(tm):.3f}'
 
@@ -564,7 +626,7 @@ if rows:
     T['perclass'] = md(rows)
 
 # resplits (seed 0): does the picture hold on other data splits?
-rows = [['Dataset', 'Model', 'Split', 'Clean macro-F1', 'Grid, volume only', 'Grid, both', 'Strongest, all actions']]
+rows = [['Dataset', 'Model', 'Split', 'Clean macro-F1', 'Grid, volume and timing', 'Grid, all actions', 'Strongest, all actions']]
 for ds in DSS:
     for m in BASE + ('cnn_at_threat', 'rf_augment', 'gb_augment'):
         for sfx, nm in (('', 'main'), ('_split1', '1'), ('_split2', '2')):
@@ -699,7 +761,7 @@ def op_paired(ds, m, ref, f='asr', nm_m='fpr_match', nm_ref=None):
 #       the undefended model under the same threshold rule at its own FPR; UNSW-NB15 volume and timing (6 tests),
 #     - CNN AT-threat vs each other CNN defence: the same endpoint (4 tests),
 #     - each tree augmentation vs its undefended tree: strongest-attack ASR (2 tests; augmentation leaves the FPR unchanged).
-PF = {'TON_IoT': 'e2e', 'UNSW_NB15': 'e2e_volume'}
+PF = {'TON_IoT': 'e2e', 'UNSW_NB15': 'e2e_volume', 'CICIDS2017_P2': 'e2e'}
 PRIM_NET = ('cnn_clean_loop', 'cnn_at_all', 'cnn_ccat', 'cnn_at_threat', 'cnn_trades', 'mlp_at_threat')
 PRIMARY = {}
 for ds in DSS:
@@ -759,8 +821,8 @@ def op_rows(fa, fe, prim):
     return rows
 
 
-T['op'] = md(op_rows({'TON_IoT': 'asr', 'UNSW_NB15': 'asr_volume'}, PF, True))
-T['opall'] = md(op_rows({'TON_IoT': 'asr', 'UNSW_NB15': 'asr'}, {'TON_IoT': 'e2e', 'UNSW_NB15': 'e2e'}, False))
+T['op'] = md(op_rows({'TON_IoT': 'asr', 'UNSW_NB15': 'asr_volume', 'CICIDS2017_P2': 'asr'}, PF, True))
+T['opall'] = md(op_rows({d: 'asr' for d in DSS}, {d: 'e2e' for d in DSS}, False))
 # secondary: the same comparisons on the ASR and, on UNSW-NB15, with all actions (text keys, unadjusted p)
 for ds in DSS:
     for m in PRIM_NET + ('rf_augment', 'gb_augment'):
@@ -851,9 +913,9 @@ def eps_txt(e):
     return '> 0.1' if e is None else ('≤ 0.005' if e == EPS_R2[0] else f'{e:g}')
 
 
-rows = [['Dataset', 'Model', 'Realistic, volume and timing', 'Realistic range (min–max units)', 'Relaxed realistic',
+rows = [['Dataset', 'Model', 'Realistic, volume and timing', 'Width of realistic range (min–max units)', 'Relaxed realistic',
          'Mutable features, increases only (ε = 0.01 / 0.05)',
-         'Mutable features, ± (ε = 0.01 / 0.05)', 'Full ball (ε = 0.01)', 'Crossover ε, ± / increases only']]
+         'Mutable features, ± (ε = 0.01 / 0.05)', 'Full ball (ε = 0.01)', 'Smallest ε reaching the realistic ASR, ± / increases only']]
 for ds in DSS:
     for m in BASE + ('cnn_none_nottl', 'mlp_none_nottl', 'rf_none_nottl', 'gb_none_nottl'):
         R = B2.get((ds, m))
@@ -872,13 +934,22 @@ for ds in DSS:
         rng_txt = rel_txt = '–'
         if all('relax' in r for r in R):   # review round 3, W3: realistic magnitudes with the feature dependencies broken
             w = max(st.mean(r['relax']['median_width_mm'][j] for r in R) for j in range(len(R[0]['relax']['median_width_mm'])))
-            V[f'{k}_relax_width_max'] = rng_txt = f'{w:.0e}'
+            V[f'{k}_relax_width_max'] = rng_txt = f'{w:.1g}'   # plain decimal, no 4e-04 (desk review)
             rel_txt = V.get(f'{k}_relax_union_b0.5', '–')
         rows.append([DSN[ds], NAME.get(m, NAME.get(m.replace('_nottl', ''), m) + ', no TTL features'), pct(rv), rng_txt, rel_txt,
                      f"{V[f'{k}_bb_mut_inc_e0.01']} / {V[f'{k}_bb_mut_inc_e0.05']}",
                      f"{V[f'{k}_fs_strongest_mutable_e0.01']} / {V[f'{k}_fs_strongest_mutable_e0.05']}",
                      V[f'{k}_fs_strongest_e0.01'], f'{eps_txt(e1)} / {eps_txt(e2)}'])
 T['fsref'] = md(rows)
+_rg = []
+for (ds, m), R in B2.items():
+    k = f'{ds}_{m}'
+    if f'{k}_relax_union_b0.5' in V and f'{k}_realistic_vol_r2seeds' in V and m in BASE:
+        d = fl(V[f'{k}_relax_union_b0.5']) - fl(V[f'{k}_realistic_vol_r2seeds'])
+        V[f'{k}_relax_gain'] = f'{sgn(d, 1)} pp'
+        _rg.append((d, m))
+if _rg:
+    V['relax_gain_max'] = f'{max(d for d, m in _rg if m in ("cnn_none", "mlp_none")):.1f} pp'
 for ds in DSS:
     xs = [V.get(f'{ds}_{m}_cross_mut') for m in BASE]
     if None not in xs:
@@ -932,6 +1003,9 @@ if fl_:
     V['feas_loss_max_model'] = f'{NAME.get(g[2], g[2])}, {DSN[g[1]]}'
     V['feas_change_min'] = f'{-100 * max(fl_)[0]:+.1f}'.replace('-', '−')
     V['feas_n_models'] = str(len(fl_))
+    g2 = min(fl_)
+    V['feas_gain_max'] = f'{-100 * g2[0]:.1f} pp'
+    V['feas_gain_max_model'] = f'{NAME.get(g2[2], g2[2])}, {DSN[g2[1]]}'
 
 rows = [['Dataset', 'Model', 'Grid, all actions', 'Grid, integer packets and MTU bound', 'Evasions lost']]
 for ds in DSS:
@@ -942,7 +1016,7 @@ for ds in DSS:
 T['feas'] = md(rows)
 
 # (6) tree saturation on 500 detected flows: regular grids of increasing resolution and a long adaptive search
-rows = [['Dataset', 'Model', 'Strongest (v3 union)', 'Regular grids (3 resolutions)', 'Long adaptive search, new flows',
+rows = [['Dataset', 'Model', 'Strongest', 'Regular grids (3 resolutions)', 'Long adaptive search, new flows',
          'Union of all']]
 for ds in DSS:
     for m in ('rf_none', 'rf_augment', 'rf_augment_nobytes', 'gb_none', 'gb_augment', 'gb_augment_nobytes'):
@@ -956,7 +1030,7 @@ for ds in DSS:
         V[k + '_sat_union'] = pct(mk(R, 'sat', 'union_sub'))
         V[k + '_sat_gain'] = pp(mk(R, 'sat', 'union_sub') - mk(R, 'sat', 'strongest_sub'))
         V[k + '_sat_adaptive_new'] = pct(mk(R, 'sat', 'long_adaptive_new'))
-        res = ', '.join(f"{int(x[6:]) ** (3 if ds == 'TON_IoT' else 4):,}: {pct(mk(R, 'sat', x))}" for x in gr)
+        res = ', '.join(f"{int(x[6:]) ** (3 if ds in NOTTL else 4):,}: {pct(mk(R, 'sat', x))}" for x in gr)
         rows.append([DSN[ds], NAME[m], V[k + '_sat_strongest'], res, V[k + '_sat_adaptive_new'], V[k + '_sat_union']])
 T['treesat'] = md(rows)
 for ds in DSS:
@@ -1069,7 +1143,8 @@ for ds in DSS:
         a, b = mk(R, 'reply', f'grid_{f}'), mk(R, 'reply', f'reply_{f}')
         lo, ga = mk(R, 'reply', 'lost_volume'), mk(R, 'reply', 'gained_volume')
         k = f'{ds}_{m}_reply'
-        V[k + '_grid'], V[k + '_reply'], V[k + '_d'] = pct(a), pct(b), pp(b - a)
+        V[k + '_grid'], V[k + '_reply'] = pct(a), pct(b)
+        V[k + '_d'] = pp((round(100 * b, 1) - round(100 * a, 1)) / 100)
         dmax.append((abs(b - a), b - a, ds, m))
         rows.append([DSN[ds] + (' (volume and timing)' if f == 'volume' else ''), NAME[m], pct(a), pct(b), pp(b - a), pct(lo), pct(ga)])
 if ndone == 2 * len(REPLY_M):
@@ -1079,6 +1154,8 @@ if ndone == 2 * len(REPLY_M):
     V['reply_def_max'] = pp(max(x[1] for x in dmax if x[3] not in BASE))
     for ds in DSS:
         xs = [x[1] for x in dmax if x[2] == ds and x[3] in BASE]
+        if not xs:   # 'reply' is not defined for CIC-IDS2017
+            continue
         V[f'{ds}_reply_undef_range'] = f'{pp(min(xs))} to {pp(max(xs))}'
         xs = [x[1] for x in dmax if x[2] == ds and x[3] not in BASE]
         V[f'{ds}_reply_def_range'] = f'{pp(min(xs))} to {pp(max(xs))}'
@@ -1146,9 +1223,68 @@ for ds in DSS:
                 dcell = f"{V[k + '_dpauc']} {V[k + '_dpauc_ci']}"
             rows_t.append([DSN[ds] + ('' if ds == 'TON_IoT' else ' (volume and timing)'), NAME[m],
                            'p(benign)' if rule == 's1' else '1 − max p(attack)', str(len(S))] + cells + [V[k + '_pauc'], dcell])
-if len(ROC) == 2 * len(ROC_M):
+if len(ROC) == len(DSS) * len(ROC_M):   # every model on every dataset (was 2 before CIC-IDS2017)
     V['roc_done'] = 'yes'
 T['roc'] = md(rows_t)
+
+
+# Tables 7 and 8 (desk review 2026-12-06): network defences (Section 5.4) and tree defences (Section 5.5) at the matched
+# operating point, split; denominators in the headers; the network p-values are the Holm-adjusted primary family, the
+# tree rows show their own primary test (strongest ASR) and, separately, the unadjusted matched-point difference; the
+# range-of-FPR results (mean missed or evaded over validation FPRs of 0.5-5%, both rules) replace the 1% FPR column.
+OPNET = ('cnn_none', 'cnn_clean_loop', 'cnn_at_all', 'cnn_ccat', 'cnn_at_threat', 'cnn_trades', 'mlp_none', 'mlp_at_threat')
+OPTREE = ('rf_none', 'rf_augment', 'gb_none', 'gb_augment')
+ROC_COLS = ['0.5–5% FPR, rule 1: missed or evaded, % of all', '0.5–5% FPR, rule 2: missed or evaded, % of all']
+
+
+def _op_get(ds, m):
+    R = B2.get((ds, m))
+    if not R or 'op' not in R[0]:
+        return None, None
+    if m in BASE:
+        if not all('opu' in r for r in R):
+            return None, None
+        return R, (lambda f: mk(R, 'opu', f))
+    return R, (lambda f: mk(R, 'op', 'fpr_match', f))
+
+
+def _roc_cells(ds, m):
+    return [V.get(f'{ds}_{m}_roc_{r}_pauc', '–') for r in ('s1', 's2')]
+
+
+rows_n = [['Dataset', 'Model', 'Seeds', 'Own rule: benign FPR', 'Own rule: ASR, % of detected', 'Matched: benign FPR',
+           'Matched: missed, % of all', 'Matched: missed or evaded, % of all',
+           'Δ missed or evaded vs undefended, pp (Holm p)'] + ROC_COLS]
+rows_t2 = [['Dataset', 'Model', 'Seeds (strongest / matched)', 'Own rule: benign FPR', 'Strongest ASR, % of detected',
+            'Δ strongest ASR vs undefended, pp (Holm p, primary)', 'Matched: missed or evaded, % of all',
+            'Δ missed or evaded vs undefended, pp (p, unadjusted)'] + ROC_COLS]
+for ds in DSS:
+    fa, fe = ('asr_volume' if ds == 'UNSW_NB15' else 'asr'), PF[ds]
+    dl = DSN[ds] + (' (volume and timing)' if ds == 'UNSW_NB15' else '')
+    for m in OPNET:
+        R, g = _op_get(ds, m)
+        if R is None:
+            continue
+        dcell = '–' if m in BASE else f"{V.get(f'{ds}_{m}_prim', '–')} ({V.get(f'{ds}_{m}_prim_p', '–')})"
+        rows_n.append([dl, NAME[m], str(len(R)), f3(mk(R, 'op', 'native', 'test_fpr')), pct(mk(R, 'op', 'native', fa)),
+                       f3(g('test_fpr')), pct(1 - g('detected')), pct(g(fe)), dcell] + _roc_cells(ds, m))
+    for m in OPTREE:
+        R, g = _op_get(ds, m)
+        if R is None:
+            continue
+        ns = len(runs(ds, m) or [])
+        if m in BASE:
+            d1 = d2 = '–'
+        else:
+            d1 = f"{V.get(f'{ds}_{m}_prim', '–')} ({V.get(f'{ds}_{m}_prim_p', '–')})"
+            r = op_paired(ds, m, UNDEF[m], fe)
+            d2 = f'{pp(r[0])} ({pfmt(r[1])})' if r else '–'
+        rows_t2.append([DSN[ds], NAME[m], f'{ns} / {len(R)}', f3(mk(R, 'op', 'native', 'test_fpr')),
+                        V.get(f'{ds}_{m}_strongest_b0.5', '–'), d1, pct(g(fe)), d2] + _roc_cells(ds, m))
+if len(rows_n) > 1:
+    T['opnet'] = md(rows_n)
+if len(rows_t2) > 1:
+    T['optree'] = md(rows_t2)
 
 
 # final review round 2, minor 11: tree capacity (tree_capacity.py; GBDT iterations after early stopping, RF leaves per tree)
@@ -1196,11 +1332,6 @@ V['TON_IoT_strongest_queries'] = f'{(8 + 120) + 1000 + (1 + 40 * 16):,}'   # den
 V['UNSW_NB15_strongest_queries'] = f'{(16 + 48) * 5 + 1000 * 5 + 3 * (1 + 40 * 16):,}'
 
 
-# undefended volume-only ASR on seeds 0-2 (to match the 3-seed detectors without TTL features)
-for m in BASE:
-    R = runs('UNSW_NB15', m, SEEDS3)
-    if R:
-        V[f'UNSW_NB15_{m}_strongest_volume_b0.5_s3'] = pct(st.mean(r['strongest_volume_b0.5'] for r in R))
 
 # run times
 ev = [x for ds in DSS for m in A[ds] for x in A[ds][m].get('eval_s', []) if x]
@@ -1235,7 +1366,95 @@ for ds in DSS:
     if a in V and b in V:
         V[f'{ds}_loop_share'] = f'{100 * _pv(a) / _pv(b):.0f}%'
 
+# ── exact evaluation of the trees (exact_trees.py --split feat, all detected flows; 200-flow test runs excluded) ──
+EXR = RES.parent / 'results_exact'
+EX_TAGS = ('rf_none', 'gb_none', 'rf_augment', 'gb_augment')
+EX_NAME = {'rf_none': 'RF', 'gb_none': 'GBDT', 'rf_augment': 'RF, augmented', 'gb_augment': 'GBDT, augmented'}
+
+
+def exact_runs(ds, tag):
+    out = []
+    fs = sorted((EXR / ds / tag).glob('seed*_n*_feat.json'))
+    full = [f for f in fs if '_n200_' not in f.name]
+    for f in (full or fs):   # 200-flow runs only where no full run exists (UNSW-NB15: seed 0, 200 flows, by design)
+        r = json.loads(f.read_text())
+        out.append(r)
+    return out
+
+
+ex_rows = [['Dataset', 'Model', 'Seeds', 'Flows per seed', 'Strongest search', 'Exact', 'Exact − search (pp)',
+            'Undecided (max)', 'Run time']]
+for ds in ('TON_IoT', 'UNSW_NB15', 'CICIDS2017_P2'):
+    for tag in EX_TAGS:
+        X = exact_runs(ds, tag)
+        if not X:
+            continue
+        key_ex = 'exact_evaded_free_ttl' if ds == 'UNSW_NB15' else 'exact_evaded'
+        key_unk = 'unknown_free_ttl' if ds == 'UNSW_NB15' else 'unknown'
+        s = np.array([r['search_asr'] for r in X]); e = np.array([r[key_ex] for r in X])
+        u = max(r[key_unk] for r in X); t = [r['seconds'] for r in X]
+        miss = np.array([r['search_missed'] / r['n_flows'] for r in X])
+        p = f'EX_{ds}_{tag}'
+        V[p + '_search'], V[p + '_exact'] = pct(s.mean()), pct(e.mean())
+        V[p + '_exact_range'] = f'{100 * e.min():.1f}–{100 * e.max():.1f}%'
+        V[p + '_gap'] = f'{100 * (e - s).mean():.1f}'
+        V[p + '_gap_range'] = f'{100 * (e - s).min():.1f}–{100 * (e - s).max():.1f}'
+        V[p + '_ratio'] = f'{e.mean() / s.mean():.2f}' if s.mean() > 0 else 'n/a'
+        V[p + '_unknown_max'] = pct(u)
+        V[p + '_n_seeds'] = str(len(X))
+        if len(X) == 1:   # referee M8: Wilson 95% interval over the flows of the single seed
+            n_, q_ = X[0]['n_flows'], float(e[0]); z_ = 1.959964
+            c_ = (q_ + z_ * z_ / (2 * n_)) / (1 + z_ * z_ / n_)
+            h_ = z_ * np.sqrt(q_ * (1 - q_) / n_ + z_ * z_ / (4 * n_ * n_)) / (1 + z_ * z_ / n_)
+            V[p + '_exact_ci'] = f'{100 * (c_ - h_):.1f}–{100 * (c_ + h_):.1f}%'
+        rng = lambda lo, hi, f='{:,}': f.format(lo) if lo == hi else f.format(lo) + '–' + f.format(hi)   # noqa: E731
+        reused = any(r.get('boxes_max', 0) == -1 for r in X)   # --reuse run: 'seconds' is the free-TTL extension only
+        ex_rows.append([ds.replace('_P2', '').replace('_', '-').replace('CICIDS2017', 'CIC-IDS2017'), EX_NAME[tag], str(len(X)),
+                        rng(min(r["n_flows"] for r in X), max(r["n_flows"] for r in X)),
+                        f'{100 * s.mean():.1f} ± {100 * s.std(ddof=1):.1f}' if len(X) > 1 else f'{100 * s.mean():.1f}',
+                        f'{100 * e.mean():.1f} ± {100 * e.std(ddof=1):.1f}' if len(X) > 1 else f'{100 * e.mean():.1f}',
+                        f'{100 * (e - s).mean():.1f}', pct(u),
+                        '–' if reused else rng(round(min(t) / 60), round(max(t) / 60), '{} min').replace(' min–', '–')])
+        V[p + '_time_range'] = f'{min(t) / 60:.0f}–{max(t) / 60:.0f} min'
+    ts = [r['seconds'] for tag in EX_TAGS for r in exact_runs(ds, tag)]
+    if ts:
+        V[f'EX_{ds}_time_max'] = f'{max(ts) / 60:.0f} min'
+        V[f'EX_{ds}_unknown_max'] = pct(max(r.get('unknown_free_ttl', r['unknown']) for tag in EX_TAGS for r in exact_runs(ds, tag)))
+if len(ex_rows) > 1:
+    T['exact'] = md(ex_rows)
+
+
+# desk review 2026-12-06 (number drift): the same model on a three-seed subset against its five-seed value
+def _pv(k):
+    v = V.get(k)
+    try:
+        return float(str(v).replace('%', '').replace('−', '-')) if v is not None else None
+    except ValueError:
+        return None
+
+
+_drift = []
+for ds in DSS:
+    for m in BASE:
+        k = f'{ds}_{m}'
+        for a, b in ((f'{k}_strongest_volume_b0.5', f'{k}_realistic_vol_r2seeds'),
+                     (f'{k}_strongest_volume_b0.5', f'{k}_strongest_volume_b0.5_s3'),
+                     (f'{k}_bb_volume_b0.5', f'{k}_reply_grid')):
+            x, y = _pv(a), _pv(b)
+            if x is not None and y is not None:
+                _drift.append((abs(x - y), a, b))
+if _drift:
+    V['seed_subset_drift_max'] = f'{max(_drift)[0]:.1f} pp'
+    V['seed_subset_drift_pair'] = f'{max(_drift)[1]} / {max(_drift)[2]}'
+
+
+import ablsum   # Section 5.7 ablation summary, built from the values above (2026-12-02)
+T['ablsum'] = ablsum.build(V, DSS)
 V['tables'] = T
-(HERE / 'values.json').write_text(json.dumps(V, indent=1, ensure_ascii=False), encoding='utf-8')
-(HERE / 'asr.json').write_text(json.dumps(A, indent=1), encoding='utf-8')
+_cdv = HERE / 'cic_data_values.json'   # dataset-level CIC-IDS2017 counts (cic_data_values.py), independent of the runs
+if _cdv.exists() and 'CICIDS2017_P2' in DSS:
+    for _k, _v in json.loads(_cdv.read_text(encoding='utf-8')).items():
+        V.setdefault(_k, _v)
+(HERE / f'values{OUT}.json').write_text(json.dumps(V, indent=1, ensure_ascii=False), encoding='utf-8')
+(HERE / f'asr{OUT}.json').write_text(json.dumps(A, indent=1), encoding='utf-8')
 print(f'{RES}: {len(V) - 1} values, {len(T)} tables; models per dataset:', {ds: len(A[ds]) for ds in DSS})

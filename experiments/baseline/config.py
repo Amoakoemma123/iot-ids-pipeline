@@ -17,6 +17,8 @@ DATASETS = {
     'CICIDS2017': (BASE_DIR / 'dataset3' / 'IDS_datasets' / 'dataset_cicids2017.parquet', 'Label'),
     'UNSW_NB15':  (BASE_DIR / 'dataset2' / 'UNSW_NB15.csv',  'attack_cat'),
     'NSL_KDD':    (BASE_DIR / 'dataset3' / 'NSL_KDD.csv',    'attack_type'),
+    # Paper 2 third dataset: deduplicated, class-capped CIC-IDS2017 (experiments/paper2_adv_v2/prep_cicids2017.py)
+    'CICIDS2017_P2': (BASE_DIR / 'dataset3' / 'cicids2017_p2.parquet', 'Label'),
 }
 
 # ── Reproducibility ───────────────────────────────────────────────────────────
@@ -55,6 +57,10 @@ PREPROCESSING_OVERRIDES = {
     ),
     # UNSW_NB15: re-enable SMOTE with per-class cap=50K to match paper's approach.
     # This gives ~300K training samples and a manageable (~300 MB) RF model.
+    # CICIDS2017_P2: default MI + RFECV; SMOTE cap = the per-class cap of the sample (25K)
+    'CICIDS2017_P2': dict(
+        smote_max_per_class = 25_000,
+    ),
     'UNSW_NB15': dict(
         smote_max_per_class = 50_000,
     ),

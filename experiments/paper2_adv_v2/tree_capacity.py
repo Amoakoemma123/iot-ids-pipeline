@@ -6,7 +6,7 @@ import joblib
 import numpy as np
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
-for ds in ('TON_IoT', 'UNSW_NB15'):
+for ds in ('TON_IoT', 'UNSW_NB15', 'CICIDS2017_P2'):
     out = {}
     for tag in ('rf_none', 'gb_none', 'rf_augment', 'gb_augment'):
         rows = []
