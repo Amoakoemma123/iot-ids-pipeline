@@ -181,6 +181,12 @@ def literature_audit():
     two coding agents (benchmark/codes/c1_*, c2_*) for agreement on the 50 included papers."""
     from collections import Counter
     import math
+    if not (LIT / 'results.json').exists():
+        # public copy: the coding files are not released, so keep the released values of the audit keys
+        old = jl(HERE / 'values.json')
+        V.update({k: v for k, v in old.items() if k.startswith('P7:lit_')})
+        print('literature audit files not present: P7:lit_* copied from the released values.json')
+        return
     R = jl(LIT / 'results.json')
     inc = jl(LIT / 'codes_final.json')['included']
     meta = jl(LIT / 'frame.json')['meta']
@@ -286,6 +292,12 @@ def review_rounds():
     has no report). Source: review_rounds_table.md, Table 1 (per report), built from the reports, STATUS.md,
     response files and commit logs. Study 4's round-1 numbers audit is excluded (superseded by a full rebuild)."""
     import re
+    if not (HERE / 'review_rounds_table.md').exists():
+        # public copy: the review-outcome table is not released, so keep the released values of its keys
+        old = jl(HERE / 'values.json')
+        V.update({k: v for k, v in old.items() if k.startswith('P7:rev_')})
+        print('review-outcome table not present: P7:rev_* copied from the released values.json')
+        return
     rows = []
     for line in (HERE / 'review_rounds_table.md').read_text(encoding='utf-8').splitlines():
         c = [x.strip() for x in line.strip().strip('|').split('|')]
