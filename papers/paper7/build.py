@@ -23,29 +23,26 @@ FIG = HERE / 'figures'
 # Authors as on the Telco paper (user, 2026-10-24); details copied from ../../../NEw REsearch/manuscript/build_manuscript.py
 AUTHOR = 'Emmanuel Kwame Amoako'
 EMAIL = 'amoakopuyol123@gmail.com'
-AUTHOR_LINES = (
-    'Emmanuel Kwame Amoakoᵃ, Mahamudu Amaduᵇ, James Quaysonᵇ, Kingsford Donkorᶜ, Daniel Asamoah Aprakuᵈ',
-    'ᵃ Independent researcher, P.O. Box 121, Dormaa Ahenkro, Ghana',
-    'ᵇ Department of Information Technology and Decision Sciences, University of Energy and Natural Resources, Sunyani, Ghana',
-    'ᶜ Department of Computer Engineering, University of Energy and Natural Resources, Sunyani, Ghana',
-    'ᵈ Department of Computer Science, University of Energy and Natural Resources, Sunyani, Ghana',
+AUTHOR_LINES = (   # sole author (user, 2026-11-20)
+    'Emmanuel Kwame Amoako',
+    'Independent researcher, P.O. Box 121, Dormaa Ahenkro, Ghana',
 )
 AUTHOR_NAMES = ('Amoako', 'Amadu', 'Quayson', 'Donkor', 'Apraku')
 EXTRA = {
     'REPO': 'https://github.com/Amoakoemma123/iot-ids-pipeline',
     # Elsevier wording; user 2026-10-24: Claude used "for writing codes and drafting paper"
-    'AI_DECLARATION': ('During the preparation of this work the authors used Claude (Anthropic) to write the analysis '
-                       'code and to draft the paper. After using this tool, the authors reviewed and edited the content '
-                       'as needed and take full responsibility for the content of the published article. The released scripts '
+    'AI_DECLARATION': ('During the preparation of this work the author used Claude (Anthropic) to write the analysis '
+                       'code and to draft the paper. After using this tool, the author reviewed and edited the content '
+                       'as needed and takes full responsibility for the content of the published article. The released scripts '
                        'compute every reported number from the result files, and an automated check compares each '
                        'quantitative statement in the text with those files.'),
 }
 EXTRA['P7:ai_declaration'] = (
     'An AI model (Claude, Anthropic) wrote most of the analysis code of the corrected studies and drafted this paper '
-    "under the authors' direction;"
-    ' separate instances of the same model acted as the reviewers described in Section 3.2. '
-    'Section 5.2 describes the failures this assistance introduced and caught. The authors reviewed and edited all content '
-    'and take full responsibility for it. Every number in the paper is computed by released scripts from result files, '
+    "under the author's direction;"
+    ' separate instances of the same model acted as the reviewers described in Section 3.2, and AI agents coded the audits and carried out the re-runs of published code (Sections 5.3 to 5.5). '
+    'Section 5.2 describes the failures this assistance introduced and caught. The author reviewed and edited all content '
+    'and takes full responsibility for it. Every number in the paper is computed by released scripts from result files, '
     'and an automated check compares the quantitative statements with those files.')
 
 ABSTRACT_MAX_WORDS = 250
@@ -55,6 +52,8 @@ TABLE_CAPTIONS = {
     '4': ['The failure modes. Studies: where the failure occurred ("re-run": introduced during the re-run and caught before submission). Prior coverage: Arp = pitfall of Arp et al. [2022]; K&N = leakage type of Kapoor and Narayanan [2023]; Lones = Lones [2024]; REFORMS = Kapoor et al. [2024]; H = fault category of Humbatova et al. [2020]; New = not listed by the evaluation-pitfall taxonomies.',
           'Prevalence, effect and consequence of each failure mode. "Not isolated": the mode was present but its effect on the conclusion could not be separated from other corrections. "New analysis": the conclusion changed because the re-run asked a new question, not because a failure was corrected.'],
     '5.2': ['Outcomes of the points raised by AI reviewer instances in the review reports kept for Studies 4 to 6 (Study 4 round-1 numbers audit excluded: superseded by a full rebuild). Counting rules and per-report detail are in the released review table.'],
+    '5.4': ['How often published papers show the checks: a random sample of {{P7:lit_n}} open-access papers from 2023 to 2026 on UNSW-NB15, TON_IoT or CIC-IDS2017, coded from the text. Shown: papers in which a reader can verify the check (not reported counts as not shown), of the papers to which it applies. Shows the opposite: the text states the contrary practice.'],
+    '5.5': ['Re-running three published code releases on UNSW-NB15 (Section 5.5). First three rows: levels (mean ± SD over five seeds where given; the constant predictor labels every record benign). Other rows: change in points against the release as shipped (tree rows: tree minus release on the same data), mean over five seeds with a 95% t interval over the per-seed differences (paired; Welch for tree rows). DGM classifies the nine attack categories (the release removes benign records), so it has no false-positive rate. Check 3 does not apply to DGM, which fits its preprocessing on training data; check 4 applies to none of the three. Trees for AOC-IDS and SSF use the same labelled share of the training file as the releases (20%).'],
     '6': ['Checklist, ordered by the stage of a study at which each check applies. Cost: approximate effort per study. Flags: failure modes the check would have flagged in this series (authors\' judgement; Section 5.1).'],
 }
 

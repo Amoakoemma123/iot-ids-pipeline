@@ -88,7 +88,9 @@ check(f('P4:TON_d_fedavg_natr_vs_local_natr') > 0, 'federation wins on common te
 # F14 / F4
 check(f('P2:TON_IoT_cnn_none_strongest_b0.5') < f('P2:TON_IoT_cnn_none_wb_unconstrained_e0.05'), 'TON: constraints lower ASR vs weak eps-PGD')
 check(f('P2:UNSW_NB15_cnn_none_strongest_b0.5') > f('P2:UNSW_NB15_cnn_none_wb_unconstrained_e0.05'), 'UNSW: constraints raise ASR vs weak eps-PGD')
-check(float(V['P2:wbs_minus_bb_range'].split('–')[0]) > 0, 'strong white-box action PGD below the grid search for both networks, both datasets')
+_wb = {k: f(k) for k in V if k.startswith('P2:') and k.endswith('_wbs_minus_bb_b0.5') and ('cnn_none' in k or 'mlp_none' in k)}
+check(len(_wb) >= 4 and [k for k, v in _wb.items() if v > 0] == ['P2:UNSW_NB15_mlp_none_wbs_minus_bb_b0.5'] and 'except the UNSW-NB15 multilayer perceptron' in TXT,
+      f'strong white-box action PGD below the grid search on every network/dataset except the UNSW-NB15 MLP: {_wb}')
 pc = lambda k: float(V[k].rstrip('%'))  # noqa: E731
 check(pc('P2:TON_IoT_gb_augment_strongest_b0.5') < pc('P2:TON_IoT_gb_none_strongest_b0.5') / 5
       and min(pc(f'P2:UNSW_NB15_{m}_augment_strongest_b0.5') for m in ('rf', 'gb')) > 25,
@@ -99,7 +101,7 @@ check(all(f(f'P2:{d}_{m}_fpr') > f(f'P2:{d}_cnn_none_fpr') for d in ('TON_IoT', 
 check(all(f(f'P2:{d}_cnn_ccat_rare_f1') < f(f'P2:{d}_cnn_none_rare_f1') for d in ('TON_IoT', 'UNSW_NB15')),
       'P2: CCAT lowers rare-class F1 on both datasets')
 check(pc('P2:TON_IoT_cnn_at_all_wb_unconstrained_e0.05') + 20 < pc('P2:TON_IoT_cnn_at_threat_wb_unconstrained_e0.05')
-      and pc('P2:TON_IoT_cnn_at_all_wb_bpda_e0.05') > 80, 'P2: AT-all looks robust to eps-PGD until BPDA')
+      and pc('P2:TON_IoT_cnn_at_all_wb_bpda_e0.05') > pc('P2:TON_IoT_cnn_at_all_wb_unconstrained_e0.05') + 30, 'P2: AT-all looks robust to eps-PGD until BPDA')
 check(pc('P2:TON_IoT_cnn_at_threat_strongest_volume_b0.5') < pc('P2:TON_IoT_cnn_clean_loop_strongest_volume_b0.5')
       < pc('P2:TON_IoT_cnn_none_strongest_volume_b0.5')
       and all(pc(f'P2:TON_IoT_{m}_strongest_volume_b0.5') <= pc('P2:TON_IoT_cnn_clean_loop_strongest_volume_b0.5') for m in _DEF),
@@ -176,7 +178,7 @@ for col in ('F4', 'F5', 'F6', 'F14'):
     a, b = kofn(f'P7:ext_{col}')
     check(b > 0, f'ext: {col} assessable in at least one repository ({V[f"P7:ext_{col}"]})')
 found = sum(kofn(f'P7:ext_{c}')[0] > 0 for c in ('F4', 'F5', 'F6', 'F14'))
-check(found == 4 and 'instances of two software faults and risk configurations for two more' in TXT
+check(found == 4
       and 'demonstrated instances of two software faults (an F5 analogue and F14) and risk configurations for two (F4 and F6)' in TXT,
       f'ext: all four software-fault columns non-empty ({found}); text: 2 demonstrated (F5 analogue, F14) + 2 risk (F4, F6)')
 check(int(V['P7:ext_own_F2_n']) > 0 and int(V['P7:ext_own_n']) == 5 and 'five of the nine the account name' in TXT,
@@ -196,7 +198,7 @@ check('Study 4 five' in TXT and ' 279 ' not in TXT.split('## References')[0], 'r
 new_rows = [r for r in re.findall(r'^\| (F\d+) \|([^\n]*)$', TXT, re.M) if '**New**' in r[1]]
 new_rows = [r[0] for r in new_rows]
 f14 = [r for r in re.findall(r'^\| (F\d+) \|([^\n]*)$', TXT, re.M) if r[0] == 'F14'][0][1]
-check(new_rows == ['F4', 'F5', 'F6'] and 'partly new' in f14 and 'Three are software faults' in TXT and 'only partly covered' in TXT
+check(new_rows == ['F4', 'F5', 'F6'] and 'partly new' in f14 and 'three are software faults that evaluation-pitfall taxonomies do not list and a fourth is only partly covered' in TXT.split('## 1 Introduction')[0]
       and 'Three software faults do not, and a fourth is only partly covered' in TXT
       and 'F4, F5 and F6 are new, and F14 is partly covered' in TXT,
       f'three new modes + one partly covered (F14), same in abstract, introduction and Section 4: {new_rows}')
@@ -206,9 +208,116 @@ for k in (1, 2, 4, 6):
 check(re.search(r'yes: (?:Study|Studies) [^|]*\b5\b', TXT) is None and "Study 5's change cannot be traced to a single mode" in TXT
       and 'four of the five changed conclusions' in TXT, 'Study 5: no single-mode attribution, stated')
 check('| Review | A reviewer with access to the code compares' in TXT and '| F2, F5, F7, F12, F13, F14 |' in TXT,
-      'Table 5 has the code-versus-methods row with the six modes of Sec 5.1')
+      'Table 6 has the code-versus-methods row with the six modes of Sec 5.1')
 check(f('P4:TON_d_fedavg_iid_vs_central_mean') > -0.05, 'Study 4 IID gap essentially confirmed (|gap| < 5 points)')
 check(kofn('P7:ext_F4') == (8, 8) and V['P7:ext_F4_bn'] == '3', 'ext F4 recode (linear scaling = risk): 8 of 8, 3 with BN')
+
+
+# Section 5.4 literature (prevalence) audit
+def ki(k):
+    return int(V[k])
+n = ki('P7:lit_n')
+check(n == 50 and ki('P7:lit_screened') - ki('P7:lit_excluded') == n, 'lit: 50 included = screened - excluded')
+check(ki('P7:lit_screened') + ki('P7:lit_not_retrieved') == ki('P7:lit_reached'), 'lit: screened + not retrieved = papers reached')
+nr3 = ki('P7:lit_nr_mdpi') + ki('P7:lit_nr_springer') + ki('P7:lit_nr_elsevier')
+check(nr3 > ki('P7:lit_not_retrieved') / 2, f'lit: "mostly" the three publishers ({nr3} of {V["P7:lit_not_retrieved"]})')
+check(ki('P7:lit_excluded') > ki('P7:lit_excl_nodetector') > 0, 'lit: "N of them because they train no detector" is a strict subset')
+check(ki('P7:lit_core_all') == 0 and 'none shows all six core checks' in TXT and 'No paper shows all six checks' in TXT,
+      'lit: no paper shows all six core checks')
+check(ki('P7:lit_core_max') == 5 and 'show five' in TXT, 'lit: maximum five core checks')
+check(23 <= 100 * ki('P7:lit_A2_k') / n <= 28 and 'about a quarter report removing duplicates' in TXT, 'lit: duplicates "about a quarter"')
+check(18 <= 100 * ki('P7:lit_A7_k') / n <= 22 and 'a fifth report repeated runs' in TXT, 'lit: repeated runs "a fifth"')
+check(45 <= 100 * ki('P7:lit_A6_k') / n <= 55 and 'appears in about half' in TXT, 'lit: tree ensemble "about half"')
+low = [k for k in ('A1', 'A2', 'A3', 'A4', 'A5', 'A7', 'A9', 'C1') if ki(f'P7:lit_{k}_k') < n / 2]
+check(len(low) >= 7 and 'Most of the checks are not visible in most papers' in TXT, f'lit: most checks shown by < half ({len(low)} of 8)')
+
+
+# Section 5.5 re-runs of published code (benchmark/partB/results/partB.json; rewritten 2026-12-10 after review)
+PB = json.loads((HERE / 'benchmark/partB/results/partB.json').read_text(encoding='utf-8'))
+H = PB['headline']
+
+
+def bc(rel, v, k='acc'):
+    r = PB[rel]['itv'].get(v)
+    return r['vs_asis'][k] if r else None
+
+
+def excl0(c):
+    return c['ci95'][0] > 0 or c['ci95'][1] < 0
+
+
+def tr(rel, t, k='acc'):
+    r = PB[rel].get(t)
+    return r['tree_minus_release'][k] if r else None
+
+
+S55 = TXT.split('### 5.5 ')[1].split('## 6 ')[0]
+check(abs(PB['B']['asis']['weighted_f1']['mean'] - H['B']['paper_wf1']) <= 2
+      and abs(PB['C']['asis']['acc'][0] - H['C']['paper_acc']) <= 2 and abs(PB['D']['asis']['acc'][0] - H['D']['paper_acc']) <= 2,
+      'pb: DGM, AOC-IDS, SSF reproduce their reported headline within 2 points')
+check(H['A']['paper_acc'] - H['A']['rerun_acc'] > 15 and 'about 16 points below' in S55, 'pb: Release A about 16 points below')
+dd = {'B': PB['B']['itv']['dedup']['weighted_f1'], 'C': bc('C', 'dedup'), 'D': bc('D', 'dedup')}
+others = {'B': [PB['B']['itv']['dropttl']['weighted_f1']], 'C': [bc('C', 'dropttl'), bc('C', 'prep')], 'D': [bc('D', 'dropttl'), bc('D', 'prep')]}
+check(all(abs(dd[r]['diff']) > max(abs(o['diff']) for o in others[r]) and excl0(dd[r]) and dd[r]['diff'] < 0 for r in 'BCD'),
+      'pb: check 1 has the largest effect on each headline (negative, CI excludes 0)')
+mags = sorted(abs(dd[r]['diff']) for r in 'BCD')
+check(V['P7:pb_dedup_lo'] == f'{mags[0]:.0f}' and V['P7:pb_C_dedup_acc_abs'] == f'{mags[-1]:.0f}' and abs(dd['C']['diff']) == mags[-1],
+      'pb: "by 6 to 23 points" = min/max of check 1 over the three releases')
+check(min(mags) > 2 * 2, 'pb: check 1 moved every headline by several times the 2-point tolerance')
+check(dd['C']['seeds_same_sign'] == 5, 'pb: AOC-IDS check 1 on all five seeds')
+bm = PB['B']['itv']['dedup']['macro_f1']
+check(0 < bm['diff'] < 1, 'pb: DGM macro-F1 "rose slightly" under check 1')
+check(PB['B']['generic_share_of_removed'] > 50, 'pb: most removed DGM test records are Generic')
+tc = PB['test_copies_of_train']
+check(round(tc['pct']) == 10 and round(tc['attack_share_after']) == 52 and round(PB['test_attack_share']['dedup']) == 36
+      and round(PB['test_attack_share']['asis']) == 55, 'pb: copies 10%, attack share 55 -> 52 (copies only) -> 36 (all dedup)')
+check(bc('C', 'all')['intervention'] < PB['majority_benign_acc']['all'], 'pb: AOC-IDS after all checks below constant-benign accuracy')
+check(not excl0(bc('C', 'prep')) and not excl0(bc('D', 'prep')), 'pb: check 3 no detectable effect on accuracy (AOC-IDS, SSF)')
+check(bc('C', 'prep', 'fpr')['diff'] < 0 and excl0(bc('C', 'prep', 'fpr')), 'pb: check 3 lowered AOC-IDS FPR (CI excludes 0)')
+t20 = {r: tr(r, 'tree_asis_lab20') for r in 'CD'}
+check(all(t20[r] is not None and t20[r]['diff'] < 0 and excl0(t20[r]) for r in 'CD')
+      and PB['B']['itv']['tree']['weighted_f1']['diff'] < 0 and excl0(PB['B']['itv']['tree']['weighted_f1']),
+      'pb: on the data as released all three are ahead of the tree')
+check(all(tr(r, 'tree_asis_lab20', 'fpr')['diff'] > 0 for r in 'CD'), 'pb: tree FPR higher on the data as released')
+ta = tr('C', 'tree_all_lab20')
+check(ta is not None and ta['diff'] > 0 and excl0(ta), 'pb: after all checks the label-matched tree is ahead of AOC-IDS')
+full, lab = PB['C'].get('tree_all'), PB['C'].get('tree_all_lab20')
+check(full and lab and abs(full['summary']['acc'][0] - lab['summary']['acc'][0]) < 1, 'pb: full-label tree within a point of label-matched tree')
+check(not excl0(PB['B']['tree_all']['weighted_f1']), 'pb: DGM vs tree after all checks: no detectable difference')
+cs = PB['C']['asis']['acc_seeds']
+check(t20['C'] is not None and max(cs) - min(cs) > abs(t20['C']['diff'])
+      and PB['C']['asis']['acc'][1] > 3 * max(PB['D']['asis']['acc'][1], PB['B']['asis']['weighted_f1']['sd']),
+      'pb: AOC-IDS seed range exceeds its margin over the tree; spread small for DGM and SSF')
+check(all(PB[r]['itv'].get(v) is not None for r in 'CD' for v in ('dedup_test', 'dedup_train', 'all'))
+      and all(PB['B']['itv'].get(v) is not None for v in ('dedup_test', 'dedup_train')), 'pb: all arms present (1a, 1b, all)')
+check('⟦1A1B⟧' not in TXT, 'pb: 1a/1b results sentence written')
+c1a, c1b = bc('C', 'dedup_test'), bc('C', 'dedup_train')
+if c1a and c1b:
+    check(excl0(c1a) and not excl0(bc('C', 'dedup_test', 'fpr')), 'pb: AOC-IDS 1a lowers accuracy, FPR not detectably changed')
+    check(excl0(c1b) and abs(c1b['diff']) > abs(c1a['diff']) and bc('C', 'dedup_train', 'fpr')['diff'] > 30,
+          'pb: AOC-IDS collapse is training-side (1b > 1a, FPR up > 30)')
+d1a, d1b = bc('D', 'dedup_test', 'fpr'), bc('D', 'dedup_train', 'fpr')
+if d1a and d1b:
+    check(not excl0(d1a) and excl0(d1b) and d1b['diff'] > 0, 'pb: SSF FPR rises only with training-side dedup')
+b1a = PB['B']['itv'].get('dedup_test')
+if b1a:
+    check(abs(b1a['weighted_f1']['diff']) > 0.5 * abs(PB['B']['itv']['dedup']['weighted_f1']['diff']), 'pb: DGM 1a is most of check 1')
+dall = PB['D']['itv'].get('all')
+if dall:
+    low = [x for x in dall['summary']['acc_seeds'] if x < PB['majority_benign_acc']['all'] + 5]
+    check(len(low) >= 1, 'pb: SSF all-checks has seeds near the constant predictor')
+    check(not excl0(tr('D', 'tree_all_lab20')), 'pb: SSF vs tree after all checks not detectable')
+a10 = {c: ki(f'P7:lit_A10_{c}') for c in ('provided', 'random', 'pct_unspecified', 'temporal_or_scenario', 'mixed', 'nr')}
+check(sum(a10.values()) == n and 0.45 * n <= a10['pct_unspecified'] + a10['nr'] <= 0.55 * n and 'Half the papers do not describe the split' in TXT,
+      f"lit: split categories sum to n; unclear split for about half ({a10['pct_unspecified'] + a10['nr']} of {n})")
+check(V['P7:lit_M_fed'].startswith('0 of') and V['P7:lit_M_adv'] == '0 of 1', 'lit: no natural federated partition; the one adversarial paper unconstrained')
+check(V['P7:lit_M_seq'].startswith('1 of'), 'lit: one sequence paper states order kept ("states" singular)')
+d = [int(x) for x in re.findall(r'\d+', V['P7:lit_hl99_dedup'])]
+o = [int(x) for x in re.findall(r'\d+', V['P7:lit_hl99_nodedup'])]
+check(d[0] / d[1] < o[0] / o[1], 'lit: >=99% less often with deduplication (descriptive)')
+check(ki('P7:lit_A10_temporal_or_scenario') == 1 and ki('P7:lit_A7_N') == 1, 'lit: singular verbs ("1 splits", "1 states")')
+check(ki('P7:lit_quotes_auto') + ki('P7:lit_quotes_hand') == ki('P7:lit_quotes'), 'lit: every quote matched (auto + hand)')
+check(ki('P7:lit_A6t_k') < ki('P7:lit_A6_k') / 2, 'lit: tuned/stated trees "only" a minority of tree papers')
 
 print('3. catalogue count')
 rows = re.findall(r'^\| F(\d+) \|', TXT, re.M)

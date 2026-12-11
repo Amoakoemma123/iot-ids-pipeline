@@ -172,6 +172,115 @@ def external_audit():
         put(f'ext_rf_id_{tag}', f'+{min(d):.3f} to +{max(d):.3f}')
 
 
+LIT = HERE / 'benchmark'   # literature audit (Section 5.4): protocol, codebook, codes and scripts released
+
+
+def literature_audit():
+    """Section 5.4: random sample of 50 published papers coded for whether the text shows each check.
+    Reads the outputs of benchmark/analysis.py (codes_final.json, results.json) and the raw codings of the
+    two coding agents (benchmark/codes/c1_*, c2_*) for agreement on the 50 included papers."""
+    from collections import Counter
+    import math
+    R = jl(LIT / 'results.json')
+    inc = jl(LIT / 'codes_final.json')['included']
+    meta = jl(LIT / 'frame.json')['meta']
+    n = len(inc)
+    assert n == R['n_included'] == 50
+    put('lit_pop', f"{meta['population']:,}")
+    put('lit_seed', str(meta['seed']))
+    put('lit_n', str(n))
+    put('lit_reached', str(R['last_frame_index'] + 1))
+    put('lit_screened', str(R['n_screened_fulltext']))
+    put('lit_excluded', str(R['n_excluded']))
+    put('lit_not_retrieved', str(R['n_not_retrieved']))
+    put('lit_excl_nodetector', str(R['exclude_reasons'].get('no_trained_detector', 0)))
+    pubs = Counter({k: v for k, v in R['publisher_not_retrieved'].items()})
+    springer = sum(v for k, v in pubs.items() if k in ('Springer Nature', 'Springer Science+Business Media', 'Nature Portfolio'))
+    put('lit_nr_mdpi', str(pubs['Multidisciplinary Digital Publishing Institute']))
+    put('lit_nr_springer', str(springer))
+    put('lit_nr_elsevier', str(pubs['Elsevier BV']))
+    years = Counter(r['year'] for r in inc)
+    put('lit_years', ', '.join(f'{years[y]} from {y}' for y in sorted(years)))
+
+    def wilson(k, m, z=1.96):
+        if m == 0:
+            return 0.0, 0.0
+        p = k / m
+        d = 1 + z * z / m
+        c = (p + z * z / (2 * m)) / d
+        h = z * math.sqrt(p * (1 - p) / m + z * z / (4 * m * m)) / d
+        return 100 * (c - h), 100 * (c + h)
+
+    for it in ('A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A6t', 'A7', 'A8', 'A9', 'A11', 'C1'):
+        c = Counter(r[it] for r in inc)
+        m = n - c.get('NA', 0)
+        k = c.get('Y', 0)
+        lo, hi = wilson(k, m)
+        assert m == R['items'][it]['applicable'] and k == R['items'][it]['Y']
+        put(f'lit_{it}_k', str(k))
+        put(f'lit_{it}_m', str(m))
+        put(f'lit_{it}_pct', f'{100 * k / m:.0f}%')
+        put(f'lit_{it}_ci', f'{lo:.0f}–{hi:.0f}%')
+        put(f'lit_{it}_N', str(c.get('N', 0)))
+    a10 = Counter(r['A10'] for r in inc)
+    for cat in ('PROVIDED', 'RANDOM', 'PCT_UNSPECIFIED', 'TEMPORAL_OR_SCENARIO', 'MIXED', 'NR'):
+        put(f'lit_A10_{cat.lower()}', str(a10.get(cat, 0)))
+    for it in ('M_fed', 'M_adv', 'M_seq'):
+        c = Counter(r[it] for r in inc)
+        put(f'lit_{it}', f"{c.get('Y', 0)} of {n - c.get('NA', 0)}")
+    core = ['A1', 'A2', 'A5', 'A6', 'A7', 'A8']
+    shown = [sum(r[c] == 'Y' for c in core) for r in inc]
+    put('lit_core_all', str(sum(s == len(core) for s in shown)))
+    put('lit_core_max', str(max(shown)))
+    put('lit_core_max_n', str(sum(s == max(shown) for s in shown)))
+    put('lit_core_le2', str(sum(s <= 2 for s in shown)))
+    put('lit_core_median', f'{st.median(shown):g}')
+
+    def pct(v):
+        v = float(v)
+        return v * 100 if v <= 1 else v
+    hl = [(r, pct(r['A12']['value'])) for r in inc if isinstance(r.get('A12'), dict) and r['A12'].get('value') is not None]
+    vals = [v for _, v in hl]
+    put('lit_hl_n', str(len(vals)))
+    put('lit_hl_median', f'{st.median(vals):.1f}%')
+    put('lit_hl_ge99', str(sum(v >= 99 for v in vals)))
+    put('lit_hl_ge95', str(sum(v >= 95 for v in vals)))
+    # protocol secondary analysis (descriptive): headline >= 99% with vs without stated deduplication
+    for tag, sel in (('dedup', lambda r: r['A2'] == 'Y'), ('nodedup', lambda r: r['A2'] != 'Y')):
+        g = [v for r, v in hl if sel(r)]
+        put(f'lit_hl99_{tag}', f'{sum(v >= 99 for v in g)} of {len(g)}')
+    # agreement of the two coders on the 50 included papers (before adjudication)
+    def load(c):
+        d = {}
+        for f in sorted(glob.glob(str(LIT / 'codes' / f'{c}_*.jsonl'))):
+            for line in open(f, encoding='utf-8'):
+                if line.strip():
+                    o = json.loads(line)
+                    d[int(o['i'])] = o
+        return d
+    c1, c2 = load('c1'), load('c2')
+    ids = [r['i'] for r in inc]
+    norm = lambda v: str(v).strip().upper() if v is not None else 'NULL'   # noqa: E731
+    ks, cells, agree = [], 0, 0
+    for it in ('A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A6t', 'A7', 'A8', 'A9', 'A10', 'A11', 'C1'):
+        pairs = [(norm(c1[i].get(it)), norm(c2[i].get(it))) for i in ids]
+        po = sum(a == b for a, b in pairs) / len(pairs)
+        ca, cb = Counter(a for a, _ in pairs), Counter(b for _, b in pairs)
+        pe = sum(ca[x] * cb[x] for x in set(ca) | set(cb)) / len(pairs) ** 2
+        ks.append((po - pe) / (1 - pe))
+        cells += len(pairs)
+        agree += sum(a == b for a, b in pairs)
+    put('lit_kappa_range', f'{min(ks):.2f}–{max(ks):.2f}')
+    put('lit_agree_cells', f'{agree} of {cells}')
+    adj = jl(LIT / 'adjudication.json')
+    put('lit_adjudicated', str(cells - agree))
+    Q = jl(LIT / 'quote_check.json')
+    Q = [q for q in Q if q['i'] in set(ids)]
+    put('lit_quotes', str(len(Q)))
+    put('lit_quotes_auto', str(sum(q['score'] >= 0.7 for q in Q)))
+    put('lit_quotes_hand', str(sum(q['score'] < 0.7 for q in Q)))
+
+
 def review_rounds():
     """Reviewer-instance outcomes for the corrected Studies 4-6 (review reports on disk; Study 3's single round
     has no report). Source: review_rounds_table.md, Table 1 (per report), built from the reports, STATUS.md,
@@ -357,13 +466,102 @@ def p1_budget_sentence():
 NOTIFY_DATE, REPLY_BY = '14 November 2026', '28 November 2026'   # user, 2026-11-14: right-of-reply emails sent today
 
 
+PARTB = HERE / 'benchmark' / 'partB'   # Section 5.5: re-runs of published code (results/partB.json from analysis_partB.py)
+
+
+def partB():
+    """Section 5.5 / Table 6 (rewritten 2026-12-10 after the internal referee review). Releases: A = did not reproduce
+    (anonymous); B = DGM, C = AOC-IDS, D = SSF (named, user decision 2026-12-10). Effects in points; intervals are t
+    intervals over the five per-seed differences (paired by seed; Welch for tree rows), from analysis_partB.py."""
+    from decimal import Decimal, ROUND_HALF_UP
+    R = jl(PARTB / 'results' / 'partB.json')
+    H = R['headline']
+    m = '\u2212'
+
+    def r1(x, d=1):   # half-up rounding (76.55 -> 76.6)
+        return Decimal(str(x)).quantize(Decimal(10) ** -d, rounding=ROUND_HALF_UP)
+
+    def s(x, d=1):
+        v = r1(x, d)
+        return (f'+{v}' if v > 0 else f'{v}' if v < 0 else f'{abs(v)}').replace('-', m)
+
+    def ci(c, d=1):
+        return f'[{r1(c[0], d)}, {r1(c[1], d)}]'.replace('-', m)
+
+    def eff(r):
+        return f'{s(r["diff"])} {ci(r["ci95"])}'
+
+    def ms(v):   # [mean, sd] -> 'mean ± sd'
+        return f'{r1(v[0])} ± {r1(v[1])}'
+
+    put('pb_A_gap', f'{int(H["A"]["paper_acc"] - H["A"]["rerun_acc"])}')
+    put('pb_B_ref', f'{H["B"]["paper_wf1"]:.1f} ± {H["B"]["paper_wf1_sd"]:.1f}')
+    B = R['B']
+    put('pb_B_asis', f'{r1(B["asis"]["weighted_f1"]["mean"])} ± {r1(B["asis"]["weighted_f1"]["sd"])}')
+    put('pb_B_asis_mf1', f'{r1(B["asis"]["macro_f1"]["mean"])} ± {r1(B["asis"]["macro_f1"]["sd"])}')
+    af = B['authors_file']['RandomForestClassifier']
+    put('pb_B_script_wf1', f'{r1(af["wf1_ours"][0] * 100)}')
+    put('pb_B_mf1_vs_file', f'{r1((af["macro_f1_ours"] - af["macro_f1_authors"]) * 100)}')
+    for v in ('dedup', 'dedup_test', 'dedup_train', 'dropttl', 'all', 'tree'):
+        r = B['itv'].get(v)
+        if r:
+            put(f'pb_B_{v}_wf1', eff(r['weighted_f1'])); put(f'pb_B_{v}_mf1', eff(r['macro_f1']))
+    if B['tree_all']:
+        put('pb_B_treeall_wf1', eff(B['tree_all']['weighted_f1'])); put('pb_B_treeall_mf1', eff(B['tree_all']['macro_f1']))
+    put('pb_B_test_rows', f'{B["test_rows"][0]:,} to {B["test_rows"][1]:,}')
+    put('pb_B_generic_rows', f'{B["generic_rows"][0]:,} to {B["generic_rows"][1]:,}')
+    put('pb_B_generic_share', f'{B["generic_share_of_removed"]:.0f}%')
+    for rel in 'CD':
+        a = R[rel]['asis']
+        put(f'pb_{rel}_paper', f'{H[rel]["paper_acc"]:.2f}')
+        put(f'pb_{rel}_asis', ms(a['acc'])); put(f'pb_{rel}_asis_fpr', ms(a['fpr'])); put(f'pb_{rel}_asis_mf1', ms(a['macro_f1']))
+        put(f'pb_{rel}_asis_fpr_mean', f'{r1(a["fpr"][0])}')
+        put(f'pb_{rel}_seed_lo', f'{r1(min(a["acc_seeds"]))}'); put(f'pb_{rel}_seed_hi', f'{r1(max(a["acc_seeds"]))}')
+        for v in ('dedup', 'dedup_test', 'dedup_train', 'dropttl', 'prep', 'all'):
+            r = R[rel]['itv'].get(v)
+            if not r:
+                continue
+            c = r['vs_asis']
+            for k, kk in (('acc', 'acc'), ('macro_f1', 'mf1'), ('fpr', 'fpr')):
+                put(f'pb_{rel}_{v}_{kk}', eff(c[k]))
+            put(f'pb_{rel}_{v}_seeds', f'{c["acc"]["seeds_same_sign"]}/5')
+            put(f'pb_{rel}_{v}_acc_level', f'{r1(c["acc"]["intervention"])}')
+            put(f'pb_{rel}_{v}_fpr_level', f'{r1(c["fpr"]["intervention"])}')
+        for t, key in (('tree_asis', 'tree'), ('tree_all', 'treeall'), ('tree_asis_lab20', 'tree20'), ('tree_all_lab20', 'treeall20')):
+            r = R[rel].get(t)
+            if r:
+                c = r['tree_minus_release']
+                put(f'pb_{rel}_{key}_acc', eff(c['acc'])); put(f'pb_{rel}_{key}_mf1', eff(c['macro_f1'])); put(f'pb_{rel}_{key}_fpr', eff(c['fpr']))
+                put(f'pb_{key}_acc_level', f'{r1(r["summary"]["acc"][0])}'); put(f'pb_{key}_fpr_level', f'{r1(r["summary"]["fpr"][0])}')
+    dall = R['D']['itv'].get('all')
+    if dall:
+        sd = sorted(dall['summary']['acc_seeds'])
+        lo = [x for x in sd if x < R['majority_benign_acc']['all'] + 5]
+        hi = [x for x in sd if x >= R['majority_benign_acc']['all'] + 5]
+        put('pb_D_all_nlow', {1: 'one', 2: 'two', 3: 'three', 4: 'four', 5: 'five'}[len(lo)] if lo else 'none')
+        put('pb_D_all_low', ' and '.join(f'{r1(x)}%' for x in lo))
+        put('pb_D_all_high', f'{r1(min(hi))}% to {r1(max(hi))}%' if hi else '')
+    put('pb_major_asis', f'{r1(R["majority_benign_acc"]["asis"])}')
+    put('pb_major_all', f'{r1(R["majority_benign_acc"]["all"])}')
+    tc = R['test_copies_of_train']
+    put('pb_copies_n', f'{tc["n"]:,}'); put('pb_copies_pct', f'{tc["pct"]:.0f}%')
+    put('pb_share_after_copies', f'{tc["attack_share_after"]:.0f}%')
+    put('pb_share_asis', f'{R["test_attack_share"]["asis"]:.0f}%'); put('pb_share_dedup', f'{R["test_attack_share"]["dedup"]:.0f}%')
+    if R['C'].get('itv', {}).get('dedup'):
+        put('pb_C_dedup_acc_abs', f"{abs(R['C']['itv']['dedup']['vs_asis']['acc']['diff']):.0f}")
+    lo = min(abs(B['itv']['dedup']['weighted_f1']['diff']), *(abs(R[r]['itv']['dedup']['vs_asis']['acc']['diff']) for r in 'CD'))
+    put('pb_dedup_lo', f'{lo:.0f}')
+    if R['C'].get('tree_all_lab20'):
+        put('pb_C_treeall20_acc_abs', f"{abs(R['C']['tree_all_lab20']['tree_minus_release']['acc']['diff']):.0f}")
+
+
 def rev_pct_all():
     V['P7:rev_fixedany_pct_all'] = f"{100 * int(V['P7:rev_fixedany']) / int(V['P7:rev_raised']):.0f}%"
 
 
 def main():
     copy_papers()
-    for fn in (p1_budget_sentence, p1_v1, p1_rerun, p1_minmax_best_epoch, p2_v1, p3_v1, p3_caps_and_epochs, p4_v1, p7_v1, p5_v1, p6_v3_capped, p1_ports_classes, operating_point, external_audit, review_rounds):
+    for fn in (p1_budget_sentence, p1_v1, p1_rerun, p1_minmax_best_epoch, p2_v1, p3_v1, p3_caps_and_epochs, p4_v1, p7_v1, p5_v1, p6_v3_capped, p1_ports_classes, operating_point, external_audit, literature_audit, partB, review_rounds):
         try:
             fn()
         except Exception as e:      # keep going; missing keys stay visible in the build
