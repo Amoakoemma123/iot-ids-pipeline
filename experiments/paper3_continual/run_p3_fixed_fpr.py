@@ -36,7 +36,11 @@ sys.path.insert(0, str(HERE.parents[1]))
 from experiments.paper3_continual import run_cl_v2 as R  # noqa: E402
 
 OUT = HERE / 'results_p3fpr'
-ALPHAS = (0.01, 0.05)
+ALPHAS = (0.005, 0.01, 0.02, 0.05)   # 0.5% and 2% added 2026-12-11 (review: range of operating points)
+
+
+def atag(a):
+    return f'{100 * a:g}pct'
 SEEDS = (0, 1, 2, 3, 4)
 CNN = ('naive', 'ewc', 'lwf', 'agem2', 'er2000', 'er500', 'joint')
 RF = ('rf_er2000', 'rf_joint')
@@ -177,7 +181,7 @@ def phase_analyze():
                                argmax_recall_seen=float(1 - cm[att_seen, nrm].sum() / cm[att_seen].sum()),
                                auc_seen=float(roc_auc_score(yte[m_seen] != nrm, ste[m_seen])))
                     for a in ALPHAS:
-                        tag = f'{int(round(100 * a))}pct'
+                        tag = atag(a)
                         row[f'cur_{tag}'] = op_point(sva[ben_cur], ste, yte, nrm, seen, a)
                         row[f'upto_{tag}'] = op_point(sva[ben_upto], ste, yte, nrm, seen, a)
                     st_rows.append(row)
@@ -194,7 +198,7 @@ def phase_analyze():
                     put(key, [x['stages'][t][key] for x in rows])
                 for th in ('cur', 'upto'):
                     for a in ALPHAS:
-                        tag = f'{th}_{int(round(100 * a))}pct'
+                        tag = f'{th}_{atag(a)}'
                         for m in ('test_fpr', 'recall_seen', 'recall_all', 'val_fpr'):
                             put(f'{tag}_{m}', [x['stages'][t][tag][m] for x in rows])
                 A['n_val_benign_cur'] = rows[0]['stages'][t]['n_val_benign_cur']

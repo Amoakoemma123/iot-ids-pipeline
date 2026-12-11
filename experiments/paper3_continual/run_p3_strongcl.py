@@ -83,6 +83,7 @@ def run_derpp(D, S, T, seed, hp, smoke=False, cache_key=None, capture=None):
     model = R.build_model(n_feat, n_cls)
     buf = LogitBuffer(MEM, np.random.default_rng(seed + 1))
     alpha, beta = float(hp['alpha']), float(hp['beta'])
+    erloss = bool(hp.get('erloss', False))   # 'der_er': ER-2000's loss (one batch of task + memory, pooled weights) + alpha * MSE
     stages, seen = [], []
     for t, task in enumerate(T):
         seen = sorted(set(seen) | set(task['classes']))
@@ -106,12 +107,17 @@ def run_derpp(D, S, T, seed, hp, smoke=False, cache_key=None, capture=None):
         @tf.function(reduce_retracing=True)
         def step(x, y, x1, z1, m1, x2, y2):
             with tf.GradientTape() as tape:
-                loss = wce(model(x, training=True) + mask, y, w)
-                if use_mem:
+                if use_mem and erloss:
+                    loss = wce(model(tf.concat([x, x2], 0), training=True) + mask, tf.concat([y, y2], 0), w)
+                else:
+                    loss = wce(model(x, training=True) + mask, y, w)
+                if use_mem and alpha > 0:   # alpha = 0: no forward pass on the logit batch (no BN-statistic update)
                     lg1 = model(x1, training=True)
                     # logit matching over the classes seen when the record was stored (raw logits, as DER)
                     loss += alpha * tf.reduce_sum(tf.square(lg1 - z1) * m1) / tf.reduce_sum(m1)
-                    loss += beta * wce(model(x2, training=True) + mask, y2, w_mem)
+                if use_mem:
+                    if not erloss:
+                        loss += beta * wce(model(x2, training=True) + mask, y2, w_mem)
             g = tape.gradient(loss, model.trainable_variables)
             opt.apply_gradients(zip(g, model.trainable_variables))
             return loss
@@ -191,6 +197,12 @@ def ncm_logits(model, Xm, ym, X, seen):
     return out
 
 
+def ncm_max_score(lg, seen, nrm):
+    """Review fix (2026-12-11): attack score for NCM = max cosine to an attack-class mean minus cosine to the benign mean."""
+    att = [c for c in seen if c != nrm]
+    return (lg[:, att].max(1) - lg[:, nrm]).astype(np.float32)
+
+
 def wa_logits(model, X, old, new):
     """Logits with the output weights and biases of the new classes scaled by gamma (Zhao et al., 2020)."""
     import tensorflow as tf
@@ -259,7 +271,8 @@ def main():
     from sklearn.metrics import f1_score
     ap = argparse.ArgumentParser()
     ap.add_argument('--dataset', choices=R.DATASETS, required=True)
-    ap.add_argument('--group', choices=('tune_derpp', 'derpp', 'ermods', 'mlp'), required=True)
+    ap.add_argument('--group', choices=('tune_derpp', 'derpp', 'ermods', 'mlp', 'tune_derpp_wide', 'derpp_abl', 'ncm2'),
+                    required=True)
     ap.add_argument('--smoke', action='store_true')
     ap.add_argument('--seeds', default='0,1,2,3,4')
     ap.add_argument('--no-orders', action='store_true')
@@ -312,6 +325,71 @@ def main():
         edge = al in (0.1, 1.0) or be in (0.5, 1.0)
         R.save(out / 'tuned_derpp.json', dict(alpha=al, beta=be, scores=res, on_grid_edge_alpha=al in (0.1, 1.0)))
         print('tuned DER++:', best, res, flush=True)
+        return
+    if a.group == 'tune_derpp_wide':
+        # review fix (2026-12-11): beta grid widened to {0.25, 0.5, 1, 2, 4}; the earlier six runs are reused
+        T, S = setup(0)
+        res = {}
+        for al, be in [(x, y) for x in (0.1, 0.3, 1.0) for y in (0.25, 0.5, 1.0, 2.0, 4.0)]:
+            tag = f'derpp_a{al:g}_b{be:g}'
+            p = out / 'tune' / f'{tag}_o0_s{R.DEV_SEED}.json'
+            if not p.exists():
+                t0 = time.time()
+                r = run_derpp(D, S, T, R.DEV_SEED, dict(alpha=al, beta=be), a.smoke, f'{a.dataset}_o0_s{R.DEV_SEED}_std{smk}')
+                r['wall_s'] = round(time.time() - t0, 1)
+                R.save(p, r)
+                print(f'tune {tag}: val_seen_f1 {r["stages"][-1]["val_seen_f1"]:.4f} ({r["wall_s"]:.0f} s)', flush=True)
+            res[tag] = json.loads(p.read_text())['stages'][-1]['val_seen_f1']
+        # DER-on-ER: ER-2000's loss + alpha * logit MSE, alpha in {0.1, 0.3, 1}
+        res_er = {}
+        for al in (0.1, 0.3, 1.0):
+            tag = f'der_er_a{al:g}'
+            p = out / 'tune' / f'{tag}_o0_s{R.DEV_SEED}.json'
+            if not p.exists():
+                t0 = time.time()
+                r = run_derpp(D, S, T, R.DEV_SEED, dict(alpha=al, beta=0.0, erloss=True), a.smoke,
+                              f'{a.dataset}_o0_s{R.DEV_SEED}_std{smk}')
+                r['wall_s'] = round(time.time() - t0, 1)
+                R.save(p, r)
+                print(f'tune {tag}: val_seen_f1 {r["stages"][-1]["val_seen_f1"]:.4f} ({r["wall_s"]:.0f} s)', flush=True)
+            res_er[tag] = json.loads(p.read_text())['stages'][-1]['val_seen_f1']
+        best = max(res, key=res.get)
+        al, be = (float(x[1:]) for x in best.split('_')[1:])
+        best_er = max(res_er, key=res_er.get)
+        R.save(out / 'tuned_derpp_wide.json', dict(alpha=al, beta=be, scores=res, der_er_alpha=float(best_er.split('_a')[1]),
+                                                   der_er_scores=res_er))
+        print('tuned DER++ (wide):', best, '| DER-on-ER:', best_er, flush=True)
+        return
+    if a.group == 'derpp_abl':
+        # review fix (2026-12-11), semantic order x seeds: DER++ without the logit term (alpha = 0, tuned beta), DER-on-ER
+        # (tuned alpha), and DER++ with the wide-grid choice if it differs from the original choice
+        tn = json.loads((out / 'tuned_derpp.json').read_text())
+        tw = json.loads((out / 'tuned_derpp_wide.json').read_text())
+        runs = [('derpp_a0', dict(alpha=0.0, beta=tn['beta'])), ('der_er', dict(alpha=tw['der_er_alpha'], beta=0.0, erloss=True))]
+        if (tw['alpha'], tw['beta']) != (tn['alpha'], tn['beta']):
+            runs.append(('derpp_wide', dict(alpha=tw['alpha'], beta=tw['beta'])))
+        for order, seed in [j for j in jobs if j[0] == 0]:
+            for name, hp in runs:
+                if (out / f'{name}_o{order}_s{seed}.json').exists():
+                    continue
+                T, S = setup(order); cap = []; t0 = time.time()
+                r = run_derpp(D, S, T, seed, hp, a.smoke, f'{a.dataset}_o{order}_s{seed}_std{smk}', capture=cap)
+                finish(name, order, seed, r, scores(cap, r['stages'], nrm), t0, T, S)
+        return
+    if a.group == 'ncm2':
+        # review fix (2026-12-11): NCM recall at a fixed FPR with the score max attack cosine - benign cosine
+        for order, seed in [j for j in jobs if j[0] == 0]:
+            if (out / f'er2000_ncmmax_o{order}_s{seed}.json').exists():
+                continue
+            T, S = setup(order); t0 = time.time()
+            r, mods = run_er_mods(D, S, T, seed, f'{a.dataset}_o{order}_s{seed}_std{smk}', a.smoke)
+            ref = json.loads((out / f'er2000_ncm_o{order}_s{seed}.json').read_text())
+            same = [np.array_equal(np.array(x['cm']), np.array(y['cm'])) for x, y in zip(mods['ncm'][0]['stages'], ref['stages'])]
+            rr, cap = mods['ncm']
+            fix = lambda v: np.nan_to_num(v, neginf=-1e30)  # noqa: E731
+            sc = (np.stack([ncm_max_score(fix(lt), st['seen'], nrm) for (lt, _), st in zip(cap, rr['stages'])]),
+                  np.stack([ncm_max_score(fix(lv), st['seen'], nrm) for (_, lv), st in zip(cap, rr['stages'])]))
+            finish('er2000_ncmmax', order, seed, rr, sc, t0, T, S, extra=dict(ncm_cm_matches_stored=same, score='max_att_cos-ben_cos'))
         return
     if a.group == 'derpp':
         tn = json.loads((out / 'tuned_derpp.json').read_text()) if not a.smoke else dict(alpha=0.3, beta=0.5)

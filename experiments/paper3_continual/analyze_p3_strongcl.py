@@ -18,7 +18,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1]))
 from experiments.paper3_continual import run_cl_v2 as R  # noqa: E402
-from experiments.paper3_continual.run_p3_fixed_fpr import ALPHAS, op_point  # noqa: E402
+from experiments.paper3_continual.run_p3_fixed_fpr import ALPHAS, atag, op_point  # noqa: E402
 
 OUT = R.OUT_FINAL / 'strongcl_summary.json'
 
@@ -48,7 +48,7 @@ def summarise(r, z, D, T):
             ben_cur = T[t]['va'][yva[T[t]['va']] == nrm]
             row['argmax_recall_seen'] = float(1 - cm[att_seen, nrm].sum() / cm[att_seen].sum())
             for a in ALPHAS:
-                row[f'cur_{int(round(100 * a))}pct'] = op_point(z['score_va'][t][ben_cur], z['score_te'][t], yte, nrm,
+                row[f'cur_{atag(a)}'] = op_point(z['score_va'][t][ben_cur], z['score_te'][t], yte, nrm,
                                                                 seen, a)
         out['stages'].append(row)
     for k in ('er2000_cm_matches_stored', 'params', 'model'):
