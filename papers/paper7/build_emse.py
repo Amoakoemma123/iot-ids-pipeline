@@ -230,11 +230,27 @@ def table_tex(rows, cap, n):
 
 
 # ---------------------------------------------------------------- document
+FIG_FILES = []
+
+
+def figure_tex(sec):
+    """Figures of a section (build.FIGURES), placed at its end as floats; the PDF version is used here."""
+    out = []
+    for path, _w, cap in B.FIGURES.get(sec, []):
+        pdf = Path(path).with_suffix('.pdf')
+        assert pdf.exists(), pdf
+        FIG_FILES.append(pdf)
+        out.append(f'\\begin{{figure}}[tbp]\n\\centering\n\\includegraphics[width=\\textwidth]{{{pdf.name}}}\n'
+                   f'\\caption{{{latex_inline(cap)}}}\\label{{fig:{pdf.stem}}}\n\\end{{figure}}\n')
+    return out
+
+
 def body_tex(lines, caps):
     out, i, current, used, ntab = [], 0, None, {}, 0
     while i < len(lines):
         line = lines[i].rstrip()
         if line.startswith('## ') or line.startswith('### '):
+            out.extend(figure_tex(current))
             text = line.lstrip('# ').strip()
             current = B.section_key(text)
             title = re.sub(r'^[0-9.]+ ', '', text)
@@ -266,6 +282,7 @@ def body_tex(lines, caps):
             continue
         out.append(latex_inline(line) + '\n')
         i += 1
+    out.extend(figure_tex(current))
     return '\n'.join(out), ntab
 
 
@@ -351,6 +368,7 @@ def main():
 \usepackage{{textcomp}}
 \usepackage{{array}}
 \usepackage{{longtable}}
+\usepackage{{graphicx}}
 \usepackage{{lscape}}
 \usepackage[hyphens]{{url}}
 \urlstyle{{same}}
@@ -370,6 +388,8 @@ def main():
     OUT.mkdir(exist_ok=True)
     for f in ('svjour3.cls', 'svglov3.clo'):
         shutil.copy2(PKG / f, OUT / f)
+    for f in FIG_FILES:                                  # flat: EMSE allows no subfolders
+        shutil.copy2(f, OUT / f.name)
     stem = 'Manuscript_EMSE_anon' if ANON else 'Manuscript_EMSE'
     (OUT / f'{stem}.tex').write_text(tex, encoding='utf-8')
     for _ in range(3):
@@ -383,7 +403,7 @@ def main():
     undef = sorted(set(re.findall(r"name\{([^}]+)\} has been referenced but does not exist", log)))
     overfull = re.findall(r'Overfull \\hbox \((\d+\.\d+)pt', log)
     left = sorted(set(re.findall(r'\[(?:[A-Z][^\[\]]*? )?\d{4}\]', body + abstract)))
-    print(f'{stem}.pdf: {pages.group(1) if pages else "?"} pages, {ntab} tables, {len(items)} references')
+    print(f'{stem}.pdf: {pages.group(1) if pages else "?"} pages, {ntab} tables, {len(FIG_FILES)} figures, {len(items)} references')
     print('undefined citations:', undef or 'none')
     print('unconverted bracket citations:', left or 'none')
     print('overfull boxes > 2pt:', [o for o in overfull if float(o) > 2] or 'none')
@@ -392,7 +412,7 @@ def main():
     if not ANON:   # EMSE: editable source files required, no subfolders
         import zipfile
         with zipfile.ZipFile(OUT / 'Manuscript_EMSE_source.zip', 'w', zipfile.ZIP_DEFLATED) as z:
-            for f in (f'{stem}.tex', 'svjour3.cls', 'svglov3.clo'):
+            for f in (f'{stem}.tex', 'svjour3.cls', 'svglov3.clo', *(p.name for p in FIG_FILES)):
                 z.write(OUT / f, f)
         print('saved Manuscript_EMSE_source.zip')
     if missing:

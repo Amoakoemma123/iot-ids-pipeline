@@ -1,6 +1,6 @@
 # Paper 1 manuscript scripts
 
-* `Manuscript.md`: the manuscript text with `{{placeholders}}`; `Manuscript_filled.md`: with the values inserted.
+* The manuscript and supplement texts are not included in this repository; the scripts here compute every number they report (`values.json`). Scripts that read the manuscript text (claim checks, citation checks) need a copy of it, available from the author.
 * `compute_values.py`: computes every placeholder and the accuracy-size points (`points.json`) from the result files
   in `experiments/baseline/`: `results_v2/` (trees, networks, int8 models, port ablation; JSON per seed) and
   `results_p1final/` (final review round: GBDTs re-evaluated at their best validation iteration, capped GBDTs,

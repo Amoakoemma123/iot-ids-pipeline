@@ -252,6 +252,12 @@ def tr(rel, t, k='acc'):
 
 
 S55 = TXT.split('### 5.5 ')[1].split('## 6 ')[0]
+# figures (make_figures.py, run by build.py) must be newer than the data they plot
+_FIG = HERE / 'figures'
+for _f, _src in (('fig_routes.pdf', HERE / 'Manuscript.md'), ('fig_partb.pdf', HERE / 'benchmark/partB/results/partB.json')):
+    check((_FIG / _f).exists() and (_FIG / _f).stat().st_mtime >= _src.stat().st_mtime - 1,
+          f'figure {_f} regenerated after its data')
+check('(Fig. 1)' in TXT and '(Fig. 2)' in TXT, 'both figures referenced in the text')
 check(abs(PB['B']['asis']['weighted_f1']['mean'] - H['B']['paper_wf1']) <= 2
       and abs(PB['C']['asis']['acc'][0] - H['C']['paper_acc']) <= 2 and abs(PB['D']['asis']['acc'][0] - H['D']['paper_acc']) <= 2,
       'pb: DGM, AOC-IDS, SSF reproduce their reported headline within 2 points')

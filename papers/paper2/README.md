@@ -1,13 +1,12 @@
 # Paper 2 manuscript scripts
 
-* `Manuscript.md`, `Supplement.md`: the manuscript and supplement text with `{{placeholders}}`.
+* The manuscript and supplement texts are not included in this repository; the scripts here compute every number they report (`values.json`). Scripts that read the manuscript text (claim checks, citation checks) need a copy of it, available from the author.
 * `compute_values.py`: computes every placeholder from the result files in `experiments/paper2_adv_v2/`
   (`results_v3/` = trained models and the realistic, feature-space and white-box attacks; `results_r2/` = the
   evaluations of the saved models: matched-FPR operating point, BPDA and action-space PGD, consistency-relaxed attack,
   feasibility, tree saturation, union of attacks; `results_exact/` = exact evaluation of the trees) and writes
   `values.json` and `asr.json`. `cic_data_values.json` (CIC-IDS2017 dataset counts) and `cost_per_class.json` (original
   size and duration of the evaded flows, Table S4) are written by `cic_data_values.py` and `cost_per_class.py`.
-* `Manuscript_filled.md`, `Supplement_filled.md`: the text with the values inserted.
 * `make_figures.py`, `make_pipeline_figure.py`, `build.py`, `docx_helpers.py`, `ablsum.py`: Figures 1-6, the ablation table and the Word files
   (`build.py [--anon]` = manuscript, `build.py --supp [--anon]` = supplement).
 * `verify.py`: checks every quantitative and qualitative claim against `values.json`, the result files and the

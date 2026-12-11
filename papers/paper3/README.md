@@ -1,9 +1,8 @@
 # Paper 3 manuscript scripts
 
-* `Manuscript.md`: the manuscript text with `{{placeholders}}`.
+* The manuscript and supplement texts are not included in this repository; the scripts here compute every number they report (`values.json`). Scripts that read the manuscript text (claim checks, citation checks) need a copy of it, available from the author.
 * `compute_values.py`: computes every placeholder from the result files in `experiments/paper3_continual/`
   (`results_v3/` and the final round `results_p3final/`) and writes `values.json`.
-* `Manuscript_filled.md`: the text with the values inserted.
 * `make_figures.py`, `build.py`, `docx_helpers.py`: Figure 1 and the Word manuscript (`build.py` writes
   `Manuscript_v2.docx`, `Manuscript_v2_anon.docx` and `Highlights.docx`).
 * `verify.py`: checks every quantitative and qualitative claim of the built Word files against `values.json` and the

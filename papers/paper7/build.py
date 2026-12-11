@@ -46,7 +46,17 @@ EXTRA['P7:ai_declaration'] = (
     'and an automated check compares the quantitative statements with those files.')
 
 ABSTRACT_MAX_WORDS = 250
-FIGURES = {}
+FIGURES = {   # section -> [(image, width in cm, caption)]; images from make_figures.py (added 2026-12-11)
+    '5.1': [(Path(__file__).resolve().parent / 'figures' / 'fig_routes.png', 12.5,
+             'Failure modes by the route that found them (Table 2), marked by whether the mode changed a main conclusion '
+             'on its own (Table 3). A mode found by two routes appears twice; the counts under the columns are the '
+             'modes found by each route. Routes are grouped as in Section 5.1.')],
+    '5.5': [(Path(__file__).resolve().parent / 'figures' / 'fig_partb.png', 12.5,
+             'Effect of each check on the headline metric of the three re-run releases (Table 6): change against the '
+             'release as shipped, or tree minus release on the same data, in points; mean over five seeds with a 95% '
+             't interval. Grey band: the 2-point tolerance within which the releases reproduced. Check 3 does not '
+             'apply to DGM, which fits its preprocessing on training data.')],
+}
 TABLE_CAPTIONS = {
     '1': ['How the main conclusion of each study changed. Original conclusions are paraphrased or quoted from the original manuscripts; numbers after the re-run are from the corrected studies (TON_IoT unless stated).'],
     '4': ['The failure modes. Studies: where the failure occurred ("re-run": introduced during the re-run and caught before submission). Prior coverage: Arp = pitfall of Arp et al. [2022]; K&N = leakage type of Kapoor and Narayanan [2023]; Lones = Lones [2024]; REFORMS = Kapoor et al. [2024]; H = fault category of Humbatova et al. [2020]; New = not listed by the evaluation-pitfall taxonomies.',
@@ -182,6 +192,8 @@ def build(md_text, out, authors=True):
 
 def main():
     anon = '--anon' in sys.argv
+    import make_figures   # regenerate figures from the current data before every build (user rule)
+    make_figures.fig_routes(); make_figures.fig_partb()
     V = json.loads((HERE / 'values.json').read_text(encoding='utf-8'))
     V.update(EXTRA)
     md = MD.read_text(encoding='utf-8')

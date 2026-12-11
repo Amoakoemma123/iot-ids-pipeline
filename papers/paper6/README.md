@@ -1,6 +1,6 @@
 # Paper 6 manuscript scripts
 
-* `Manuscript.md`: the manuscript text with `{{placeholders}}`; `Manuscript_filled.md`: with the values inserted.
+* The manuscript and supplement texts are not included in this repository; the scripts here compute every number they report (`values.json`). Scripts that read the manuscript text (claim checks, citation checks) need a copy of it, available from the author.
 * `compute_values.py`: computes every placeholder from the result files in `experiments/paper6_multimodal/`
   (`results_v4/` = final runs; `results_p6gb/` = the GBDT runs re-evaluated at their best internal-validation
   iteration by `run_p6_gb_rollback.py`, used in place of the `results_v4` GBDT runs; `results_v2/` and `results_v3/` =
