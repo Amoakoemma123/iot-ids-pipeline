@@ -630,6 +630,145 @@ def table_zeroday():
     return '\n'.join(L)
 
 
+# ---- recall at a fixed benign FPR (results_p3fpr, run_p3_fixed_fpr.py; re-run of the primary configuration with
+# per-record scores; every re-run reproduced the stored confusion matrices). Final stage, threshold at the (1 - alpha)
+# quantile of the current task's benign validation scores. Secondary analysis: paired t-tests over five seeds, Holm
+# over the six ER-2000 comparisons of each dataset.
+RESX = EXP / 'results_p3fpr' / 'fixed_fpr.json'
+if RESX.exists():
+    from statsmodels.stats.multitest import multipletests
+    JX = json.loads(RESX.read_text())
+    PX = JX['per_run']
+    DSX = {'TON': 'TON_IoT', 'UNSW': 'UNSW_NB15', 'NB': 'N_BaIoT'}
+    MX = ('naive', 'ewc', 'lwf', 'agem2', 'er2000', 'er500', 'joint', 'rf_er2000', 'rf_joint')
+    assert all(v['all_cm_match'] and v['n_seeds'] == 5 for M in JX['results'].values() for v in M.values())
+
+    def fx(d, m, key, th='cur', a='1pct'):
+        rows = sorted(PX[f'{DSX[d]}/{m}'], key=lambda r: r['seed'])
+        st = [r['stages'][-1] for r in rows]
+        return np.array([x[key] if key in x else x[f'{th}_{a}'][key] for x in st], float)
+
+    fprs, dev = [], []
+    for d in DSX:
+        for m in MX:
+            for a in ('1pct', '5pct'):
+                V[f'P3X_{d}_{m}_r{a[0]}'] = f3(fx(d, m, 'recall_seen', a=a).mean())
+            V[f'P3X_{d}_{m}_auc'] = f'{fx(d, m, "auc_seen").mean():.4f}'
+            V[f'P3X_{d}_{m}_amx_rec'] = f3(fx(d, m, 'argmax_recall_seen').mean())
+            V[f'P3X_{d}_{m}_amx_fpr'] = f3(fx(d, m, 'argmax_fpr').mean())
+            fprs.append(fx(d, m, 'test_fpr').mean())
+            dev.append(abs(fx(d, m, 'recall_seen').mean() - fx(d, m, 'recall_seen', th='upto').mean()))
+        er = fx(d, 'er2000', 'recall_seen')
+        comp = ('naive', 'ewc', 'lwf', 'agem2', 'joint', 'rf_er2000')
+        pv = [stats.ttest_rel(er, fx(d, o, 'recall_seen')).pvalue for o in comp]
+        ph = multipletests(pv, method='holm')[1]
+        for o, p_, h_ in zip(comp, pv, ph):
+            V[f'P3X_{d}_er_vs_{o}_d'] = f'{np.mean(er - fx(d, o, "recall_seen")):+.3f}'
+            V[f'P3X_{d}_er_vs_{o}_p'] = pfmt(p_)
+            V[f'P3X_{d}_er_vs_{o}_pholm'] = pfmt(h_)
+        cnn = [fx(d, m, 'recall_seen').mean() for m in ('naive', 'ewc', 'lwf', 'agem2', 'er2000')]
+        V[f'P3X_{d}_cnn5_r1_min'], V[f'P3X_{d}_cnn5_r1_max'] = f3(min(cnn)), f3(max(cnn))
+    V['P3X_fpr1_min'], V['P3X_fpr1_max'] = f3(min(fprs)), f3(max(fprs))
+    V['P3X_upto_maxdev'] = f3(max(dev))
+
+# ---- rework 2026-12 (run_p3_strongcl.py, summary by analyze_p3_strongcl.py): DER++, ER-2000 with nearest-mean-of-
+# exemplars (NCM) and weight-aligning (WA) read-outs on the same trained model, and an MLP in place of the 1D-CNN.
+# Keys P3S_*. Exploratory: paired t-tests over the five semantic-order seeds, uncorrected p.
+RESS = RESF / 'strongcl_summary.json'
+if RESS.exists():
+    JS = json.loads(RESS.read_text())['runs']
+    SNEW = ('derpp', 'er2000_ncm', 'er2000_wa', 'mlp_naive', 'mlp_er2000', 'mlp_er2000p', 'mlp_joint')
+    KEYS = {'derpp': 'derpp', 'er2000_ncm': 'ncm', 'er2000_wa': 'wa', 'er2000_rerun': 'errerun', 'mlp_naive': 'mlp_naive',
+            'mlp_er2000': 'mlp_er2000', 'mlp_er2000p': 'mlp_er2000p', 'mlp_joint': 'mlp_joint'}
+    gam, mlp_rank_ok, derpp_below, ncm_up = [], True, [], []
+    for ds in DSETS:
+        d = DSHORT[ds]
+        runs = JS[ds]
+        assert len(runs) == 56 and all(all(r['er2000_cm_matches_stored']) for r in runs if r['strategy'] == 'er2000_rerun')
+
+        def sem(s, key=None):
+            rr = sorted((r for r in runs if r['strategy'] == s and r['order'] == 0), key=lambda r: r['seed'])
+            assert [r['seed'] for r in rr] == [0, 1, 2, 3, 4], (ds, s)
+            return rr
+
+        def fin(rr, f=lambda st: st['macro_f1']):
+            return np.array([f(r['stages'][-1]) for r in rr], float)
+
+        G = load(ds, 'main')
+        ref = {s: np.array([G[s][(0, k)][1]['final_macro_f1'] for k in range(5)]) for s in ('naive', 'er2000', 'joint')}
+        erp = load_final(ds, 'replayabl', 'er2000p', 5)
+        ref['er2000p'] = np.array([erp[(0, k)][1]['final_macro_f1'] for k in range(5)])
+        # the re-run ER-2000 is the stored ER-2000 (identical confusion matrices at every stage)
+        assert np.allclose(fin(sem('er2000_rerun')), ref['er2000'], atol=1e-9)
+        nv, jt = ref['naive'].mean(), ref['joint'].mean()
+        for s in SNEW + ('er2000_rerun',):
+            rr, k = sem(s), KEYS[s]
+            f1 = fin(rr)
+            V[f'P3S_{d}_{k}_f1'] = f3(f1.mean())
+            V[f'P3S_{d}_{k}_f1_sd'] = f3(f1.std(ddof=1))
+            V[f'P3S_{d}_{k}_fpr_final'] = f3(fin(rr, lambda st: st['fpr']).mean())
+            V[f'P3S_{d}_{k}_Rlast_t2'] = f3(fin(rr, lambda st: st['R'][2]).mean())
+            V[f'P3S_{d}_{k}_old_cls'] = f3(fin(rr, lambda st: np.mean(st['R'][:2])).mean())
+            V[f'P3S_{d}_{k}_old_det'] = f3(fin(rr, lambda st: np.mean(st['Rd'][:2])).mean())
+            for a in ('1pct', '5pct'):
+                V[f'P3S_{d}_{k}_r{a[0]}'] = f3(fin(rr, lambda st: st[f'cur_{a}']['recall_seen']).mean())
+            V[f'P3S_{d}_{k}_amx_rec'] = f3(fin(rr, lambda st: st['argmax_recall_seen']).mean())
+            if not s.startswith('mlp'):
+                V[f'P3S_{d}_{k}_gap_closed'] = pct(100 * (f1.mean() - nv) / (jt - nv))
+        # DER++, NCM, WA against ER-2000 (same seeds; NCM/WA are read-outs of the same ER-2000 model)
+        er = fin(sem('er2000_rerun'))
+        er_r1 = fin(sem('er2000_rerun'), lambda st: st['cur_1pct']['recall_seen'])
+        er_fpr = fin(sem('er2000_rerun'), lambda st: st['fpr'])
+        for s in ('derpp', 'er2000_ncm', 'er2000_wa'):
+            k, x = KEYS[s], fin(sem(s))
+            V[f'P3S_{d}_{k}_vs_er_d'] = f'{np.mean(x - er):+.3f}'
+            V[f'P3S_{d}_{k}_vs_er_ci'] = ci95(x - er)
+            V[f'P3S_{d}_{k}_vs_er_p'] = pfmt(stats.ttest_rel(x, er).pvalue)
+            xr = fin(sem(s), lambda st: st['cur_1pct']['recall_seen'])
+            V[f'P3S_{d}_{k}_r1_vs_er_d'] = f'{np.mean(xr - er_r1):+.3f}'
+            V[f'P3S_{d}_{k}_r1_vs_er_p'] = pfmt(stats.ttest_rel(xr, er_r1).pvalue) if np.any(xr != er_r1) else 'n/a'
+            xf = fin(sem(s), lambda st: st['fpr'])
+            V[f'P3S_{d}_{k}_fpr_vs_er_d'] = f'{np.mean(xf - er_fpr):+.3f}'
+            V[f'P3S_{d}_{k}_fpr_vs_er_p'] = pfmt(stats.ttest_rel(xf, er_fpr).pvalue)
+        derpp_below.append(np.mean(fin(sem('derpp')) - er) < 0)
+        ncm_up.append(np.mean(fin(sem('er2000_ncm')) - er))
+        V[f'P3S_{d}_derpp_vs_naive_d'] = f'{np.mean(fin(sem("derpp")) - ref["naive"]):+.3f}'
+        V[f'P3S_{d}_derpp_vs_naive_p'] = pfmt(stats.ttest_rel(fin(sem('derpp')), ref['naive']).pvalue)
+        hp = json.loads((RESF / ds / 'strongcl' / 'tuned_derpp.json').read_text())
+        V[f'P3S_{d}_derpp_alpha'], V[f'P3S_{d}_derpp_beta'] = f'{hp["alpha"]:g}', f'{hp["beta"]:g}'
+        gam += [g for r in runs if r['strategy'] == 'er2000_wa' for g in r.get('wa_gamma', [])[1:] if g is not None]
+        # random orders: DER++, NCM, WA (one seed per order) against the stored strategies of the same order
+        O = load(ds, 'orders')
+        O.pop('agem', None)
+        O['agem2'] = AGEM_FIX[ds][1]
+        ords = sorted({o for o, _ in O['naive']})
+        of = {s: {o: np.mean([m['final_macro_f1'] for (oo, _), (_, m) in O[s].items() if oo == o]) for o in ords}
+              for s in ('naive', 'ewc', 'lwf', 'agem2', 'er2000', 'joint')}
+        for s in ('derpp', 'er2000_ncm', 'er2000_wa'):
+            rr = {r['order']: r['stages'][-1]['macro_f1'] for r in runs if r['strategy'] == s and r['order'] > 0}
+            assert sorted(rr) == ords
+            k = KEYS[s]
+            V[f'P3S_{d}_{k}_orders_f1'] = f3(np.mean(list(rr.values())))
+            V[f'P3S_{d}_{k}_orders_beats_er'] = f'{sum(rr[o] > of["er2000"][o] for o in ords)}/{len(ords)}'
+            V[f'P3S_{d}_{k}_orders_beats_nonreplay'] = \
+                f'{sum(rr[o] > max(of[x][o] for x in ("naive", "ewc", "lwf", "agem2")) for o in ords)}/{len(ords)}'
+        # MLP: same strategy ranking? and against the CNN, same seeds
+        mf = {s: fin(sem(f'mlp_{s}')).mean() for s in ('naive', 'er2000', 'er2000p', 'joint')}
+        mlp_rank_ok &= mf['naive'] < mf['er2000'] < mf['er2000p'] < mf['joint']
+        for s in ('naive', 'er2000', 'er2000p', 'joint'):
+            x = fin(sem(f'mlp_{s}'))
+            V[f'P3S_{d}_mlp_{s}_vs_cnn_d'] = f'{np.mean(x - ref[s]):+.3f}'
+            V[f'P3S_{d}_mlp_{s}_vs_cnn_p'] = pfmt(stats.ttest_rel(x, ref[s]).pvalue)
+        V[f'P3S_{d}_mlp_er2000_gap_closed'] = pct(100 * (mf['er2000'] - mf['naive']) / (mf['joint'] - mf['naive']))
+        V[f'P3S_{d}_mlp_params'] = f"{sem('mlp_joint')[0]['params']:,}"
+    V['P3S_derpp_below_er_all'] = 'yes' if all(derpp_below) else 'no'
+    V['P3S_ncm_gain_min'], V['P3S_ncm_gain_max'] = f3(min(ncm_up)), f3(max(ncm_up))
+    V['P3S_wa_gamma_min'], V['P3S_wa_gamma_max'] = f'{min(gam):.2f}', f'{max(gam):.2f}'
+    V['P3S_wa_gamma_all_above1'] = 'yes' if min(gam) > 1 else 'no'
+    V['P3S_wa_gamma_n'], V['P3S_wa_gamma_n_above1'] = str(len(gam)), str(sum(g > 1 for g in gam))
+    V['P3S_mlp_rank_holds'] = 'yes' if mlp_rank_ok else 'no'
+    V['P3S_done'] = 'yes'
+
 for d in ('TON', 'UNSW', 'NB'):
     f1 = [float(V[f'{d}_{s}_fpr_t1']) for s in STRATS if s != 'agem']
     V[f'{d}_fpr_t1_min_noagem'], V[f'{d}_fpr_t1_max_noagem'] = f3(min(f1)), f3(max(f1))
