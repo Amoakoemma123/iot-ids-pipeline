@@ -84,6 +84,7 @@ def run_derpp(D, S, T, seed, hp, smoke=False, cache_key=None, capture=None):
     buf = LogitBuffer(MEM, np.random.default_rng(seed + 1))
     alpha, beta = float(hp['alpha']), float(hp['beta'])
     erloss = bool(hp.get('erloss', False))   # 'der_er': ER-2000's loss (one batch of task + memory, pooled weights) + alpha * MSE
+    keep_x1 = bool(hp.get('keep_x1_pass', False))   # review control (2026-12-12): alpha = 0 but keep the training-mode pass on x1
     stages, seen = [], []
     for t, task in enumerate(T):
         seen = sorted(set(seen) | set(task['classes']))
@@ -111,10 +112,11 @@ def run_derpp(D, S, T, seed, hp, smoke=False, cache_key=None, capture=None):
                     loss = wce(model(tf.concat([x, x2], 0), training=True) + mask, tf.concat([y, y2], 0), w)
                 else:
                     loss = wce(model(x, training=True) + mask, y, w)
-                if use_mem and alpha > 0:   # alpha = 0: no forward pass on the logit batch (no BN-statistic update)
-                    lg1 = model(x1, training=True)
-                    # logit matching over the classes seen when the record was stored (raw logits, as DER)
-                    loss += alpha * tf.reduce_sum(tf.square(lg1 - z1) * m1) / tf.reduce_sum(m1)
+                if use_mem and (alpha > 0 or keep_x1):   # alpha = 0 without keep_x1: no pass on x1 (no BN-statistic update)
+                    lg1 = model(x1, training=True)   # with keep_x1 and alpha = 0 only the BN statistics / dropout draw change
+                    if alpha > 0:
+                        # logit matching over the classes seen when the record was stored (raw logits, as DER)
+                        loss += alpha * tf.reduce_sum(tf.square(lg1 - z1) * m1) / tf.reduce_sum(m1)
                 if use_mem:
                     if not erloss:
                         loss += beta * wce(model(x2, training=True) + mask, y2, w_mem)
@@ -271,7 +273,7 @@ def main():
     from sklearn.metrics import f1_score
     ap = argparse.ArgumentParser()
     ap.add_argument('--dataset', choices=R.DATASETS, required=True)
-    ap.add_argument('--group', choices=('tune_derpp', 'derpp', 'ermods', 'mlp', 'tune_derpp_wide', 'derpp_abl', 'ncm2'),
+    ap.add_argument('--group', choices=('tune_derpp', 'derpp', 'ermods', 'mlp', 'tune_derpp_wide', 'derpp_abl', 'ncm2', 'derpp_ctrl'),
                     required=True)
     ap.add_argument('--smoke', action='store_true')
     ap.add_argument('--seeds', default='0,1,2,3,4')
@@ -360,7 +362,7 @@ def main():
                                                    der_er_scores=res_er))
         print('tuned DER++ (wide):', best, '| DER-on-ER:', best_er, flush=True)
         return
-    if a.group == 'derpp_abl':
+    if a.group in ('derpp_abl', 'derpp_ctrl'):
         # review fix (2026-12-11), semantic order x seeds: DER++ without the logit term (alpha = 0, tuned beta), DER-on-ER
         # (tuned alpha), and DER++ with the wide-grid choice if it differs from the original choice
         tn = json.loads((out / 'tuned_derpp.json').read_text())
@@ -368,6 +370,11 @@ def main():
         runs = [('derpp_a0', dict(alpha=0.0, beta=tn['beta'])), ('der_er', dict(alpha=tw['der_er_alpha'], beta=0.0, erloss=True))]
         if (tw['alpha'], tw['beta']) != (tn['alpha'], tn['beta']):
             runs.append(('derpp_wide', dict(alpha=tw['alpha'], beta=tw['beta'])))
+        if a.group == 'derpp_ctrl':
+            # review control (2026-12-12): the alpha = 0 contrasts with the extra training-mode pass kept, so that
+            # DER++ - derpp_a0k and der_er - der_er0k isolate the logit term; der_er0k - ER-2000 is the pass alone
+            runs = [('derpp_a0k', dict(alpha=0.0, beta=tn['beta'], keep_x1_pass=True)),
+                    ('der_er0k', dict(alpha=0.0, beta=0.0, erloss=True, keep_x1_pass=True))]
         for order, seed in [j for j in jobs if j[0] == 0]:
             for name, hp in runs:
                 if (out / f'{name}_o{order}_s{seed}.json').exists():

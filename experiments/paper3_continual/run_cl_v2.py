@@ -69,7 +69,7 @@ sys.path.insert(0, str(ROOT))
 HERE = Path(__file__).resolve().parent
 OUT = HERE / 'results_v3'
 OUT_FINAL = HERE / 'results_p3final'   # final review round (agemfix, replayabl, rfmem, rangeshare)
-FINAL_GROUPS = ('agemfix', 'replayabl', 'rfmem', 'rangeshare')
+FINAL_GROUPS = ('agemfix', 'replayabl', 'rfmem', 'rangeshare', 'replayabl_orders')
 CACHE = HERE / 'cache_v2'
 DATASETS = ('TON_IoT', 'UNSW_NB15', 'N_BaIoT')
 
@@ -605,6 +605,10 @@ def main():
         # replay-weighting ablation: memory added once to the training pool, no 1:1 mixing (same memory contents)
         for seed in seeds:
             job(0, seed, 'er2000p', {}, 'replayabl')
+    elif a.group == 'replayabl_orders':
+        # review round 2 (2026-12-12): pooled replay on the four random orders (one run each, seed = order), as ER-2000
+        for o in range(1, (1 if a.smoke else N_RANDOM_ORDERS) + 1):
+            job(o, o, 'er2000p', {}, 'orders')
     elif a.group == 'rfmem':
         T = build_tasks(D, task_order(D, 0), 0)
         S = preprocess(D, T, 0)

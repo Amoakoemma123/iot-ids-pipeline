@@ -35,7 +35,7 @@ SHORTNAME = {'TON': 'TON-IoT', 'UNSW': 'UNSW-NB15', 'NB': 'N-BaIoT'}
 STRATS_ALL = ('naive', 'ewc', 'lwf', 'agem', 'er500', 'er2000', 'joint')
 PENDING_CELL = '⟦P3F_agem⟧'
 SNAME = {'naive': 'Fine-tuning', 'ewc': 'Online EWC', 'lwf': 'LwF', 'agem': 'A-GEM', 'er500': 'ER-500',
-         'er2000': 'ER-2000', 'joint': 'Joint retraining'}
+         'er2000': 'ER-2000', 'er2000p': 'ER-2000-pool', 'joint': 'Joint retraining'}
 CNAME = {'normal': 'benign', 'ddos': 'DDoS', 'dos': 'DoS', 'mitm': 'MITM', 'xss': 'XSS', 'dos': 'DoS'}
 V = {}
 
@@ -92,6 +92,11 @@ def pct(x):
 
 def pfmt(p):
     return 'n/a' if not np.isfinite(p) else (f'{p:.2g}' if p >= 1e-3 else '< 0.001')
+
+
+def pv_(p):
+    """Formatted p-value back to a number ('< 0.001' -> 0.0005, 'n/a' -> 1)."""
+    return 0.0005 if p.startswith('<') else (1.0 if p == 'n/a' else float(p))
 
 
 def ci95(x):
@@ -594,6 +599,14 @@ def table_main():
         else:
             L.append(f"| {DNAME[ds]} | {SNAME[s]} | {mu:.3f} ± {sd:.3f} | {m['A']:.3f} | {m['FM']:.3f} | {m['plasticity']:.3f} | "
                      f"{m['det_A']:.3f} | {m['det_FM']:.3f} | {fpr:.3f} |")
+            P_ = RP.get(DSHORT[ds]) if s == 'er2000' else None
+            if P_ is not None:
+                ks_ = sorted(P_)
+                f_ = np.array([P_[k][1]['final_macro_f1'] for k in ks_]); mu, sd = ms(f_)
+                mm = {q: np.mean([P_[k][1][q] for k in ks_]) for q in ('A', 'FM', 'plasticity', 'det_A', 'det_FM')}
+                fp_ = np.mean([P_[k][1]['benign_fpr'][-1] for k in ks_])
+                L.append(f"| {DNAME[ds]} | ER-2000-pool | {mu:.3f} ± {sd:.3f} | {mm['A']:.3f} | {mm['FM']:.3f} | {mm['plasticity']:.3f} | "
+                         f"{mm['det_A']:.3f} | {mm['det_FM']:.3f} | {fp_:.3f} |")
     return '\n'.join(L)
 
 
@@ -774,8 +787,9 @@ if RESS.exists():
             V[f'P3S_{d}_{k}_fpr_vs_er_d'] = f'{np.mean(xf - er_fpr):+.3f}'
             V[f'P3S_{d}_{k}_fpr_vs_er_p'] = pfmt(stats.ttest_rel(xf, er_fpr).pvalue)
         # review fixes 2026-12-11: DER++ ablations (alpha = 0; DER-on-ER; wide beta grid) and NCM with the max-cosine score
-        for s, k in (('derpp_a0', 'derppa0'), ('der_er', 'derer'), ('derpp_wide', 'derppw')):
-            if not any(r['strategy'] == s for r in runs):
+        for s, k in (('derpp_a0', 'derppa0'), ('der_er', 'derer'), ('derpp_wide', 'derppw'),
+                     ('derpp_a0k', 'derppa0k'), ('der_er0k', 'dererk')):   # round 2: alpha = 0 with the extra pass kept
+            if sum(r['strategy'] == s and r['order'] == 0 for r in runs) < 5:   # all five seeds or nothing
                 continue
             rr = sem(s); x = fin(rr)
             V[f'P3S_{d}_{k}_f1'], V[f'P3S_{d}_{k}_f1_sd'] = f3(x.mean()), f3(x.std(ddof=1))
@@ -784,7 +798,10 @@ if RESS.exists():
             V[f'P3S_{d}_{k}_old_cls'] = f3(fin(rr, lambda st: np.mean(st['R'][:2])).mean())
             V[f'P3S_{d}_{k}_Rlast_t2'] = f3(fin(rr, lambda st: st['R'][2]).mean())
             V[f'P3S_{d}_{k}_r1'] = f3(fin(rr, lambda st: st['cur_1pct']['recall_seen']).mean())
-            for nm, ref_x in (('er', er), ('erp', ref['er2000p']), ('derpp', fin(sem('derpp')))):
+            refs_ = [('er', er), ('erp', ref['er2000p']), ('derpp', fin(sem('derpp')))]
+            if sum(r['strategy'] == 'der_er0k' and r['order'] == 0 for r in runs) == 5:
+                refs_.append(('dererk', fin(sem('der_er0k'))))
+            for nm, ref_x in refs_:
                 V[f'P3S_{d}_{k}_vs_{nm}_d'] = f'{np.mean(x - ref_x):+.3f}'
                 V[f'P3S_{d}_{k}_vs_{nm}_ci'] = ci95(x - ref_x)
                 V[f'P3S_{d}_{k}_vs_{nm}_p'] = pfmt(stats.ttest_rel(x, ref_x).pvalue)
@@ -851,6 +868,107 @@ if RESS.exists():
     V['P3S_mlp_params_more_min'], V['P3S_mlp_params_more_max'] = pct(100 * min(more)), pct(100 * max(more))
     V['P3S_done'] = 'yes'
 
+# ---- review round 2 (2026-12-11): keys P3R_*. Both replay configurations reported side by side (ER-2000 = minibatch
+# mixing, ER-2000-pool = memory added once to the pool); uncertainty of the gap-closure ratios; per-order closure;
+# fixed-FPR recall split into earlier tasks and the newest task; standardised partial AUC (FPR <= 0.05).
+BOOT = np.random.default_rng(20261212)
+for d in D3:
+    G, seeds = GALL[d]
+    gf = lambda s_: np.array([G[s_][k][1]['final_macro_f1'] for k in seeds])  # noqa: E731
+    nvv, jtv = gf('naive'), gf('joint')
+    cands = {'er2000': gf('er2000')}
+    if RP[d] is not None:
+        cands['er2000p'] = np.array([RP[d][k][1]['final_macro_f1'] for k in seeds])
+    for s_, x in cands.items():
+        # paired bootstrap over seeds (same resampled seeds for fine-tuning, the strategy and joint retraining)
+        bs = []
+        for _ in range(10000):
+            i = BOOT.integers(0, len(seeds), len(seeds))
+            den = jtv[i].mean() - nvv[i].mean()
+            if den > 0:
+                bs.append(100 * (x[i].mean() - nvv[i].mean()) / den)
+        lo, hi = np.percentile(bs, [2.5, 97.5])
+        V[f'P3R_{d}_{s_}_gap_ci'] = f'{pct(lo)}–{pct(hi)}'
+    V[f'P3R_{d}_er2000p_gap_closed'] = V.get(f'P3F_{d}_er2000p_gap_closed', 'n/a')
+    # per-order closure (one run per random order)
+    ds_ = SH2DS[d]
+    O = load(ds_, 'orders'); O.pop('agem', None)
+    OP = load_final(ds_, 'orders', 'er2000p', 4)
+    ords = sorted({o for o, _ in O['naive']})
+    of = lambda S_, o: np.mean([m['final_macro_f1'] for (oo, _), (_, m) in S_.items() if oo == o])  # noqa: E731
+    clo = {s_: [100 * (of(O[s_], o) - of(O['naive'], o)) / (of(O['joint'], o) - of(O['naive'], o)) for o in ords]
+           for s_ in ('er2000',)}
+    if OP is not None:
+        clo['er2000p'] = [100 * (of(OP, o) - of(O['naive'], o)) / (of(O['joint'], o) - of(O['naive'], o)) for o in ords]
+        fp_ = [of(OP, o) for o in ords]
+        V[f'P3R_{d}_er2000p_orders_f1'] = f3(np.mean(fp_))
+        on_, oj_ = np.mean([of(O['naive'], o) for o in ords]), np.mean([of(O['joint'], o) for o in ords])
+        V[f'P3R_{d}_er2000p_orders_gap_closed'] = pct(100 * (np.mean(fp_) - on_) / (oj_ - on_))
+        nonrep = [max(of(O[s_], o) for s_ in ('naive', 'ewc', 'lwf')) if AGEM_FIX[ds_][1] is None else
+                  max([of(O[s_], o) for s_ in ('naive', 'ewc', 'lwf')] + [of(AGEM_FIX[ds_][1], o)]) for o in ords]
+        V[f'P3R_{d}_er2000p_orders_beats_nonreplay'] = f'{sum(f > n for f, n in zip(fp_, nonrep))}/{len(ords)}'
+        V[f'P3R_{d}_er2000p_orders_beats_er'] = f'{sum(of(OP, o) > of(O["er2000"], o) for o in ords)}/{len(ords)}'
+    for s_, c in clo.items():
+        V[f'P3R_{d}_{s_}_orders_gap_min'], V[f'P3R_{d}_{s_}_orders_gap_max'] = pct(min(c)), pct(max(c))
+for s_ in ('er2000', 'er2000p'):
+    ks_ = [f'P3R_{d}_{s_}_orders_gap_min' for d in D3]
+    if all(k in V for k in ks_):
+        V[f'P3R_{s_}_orders_gap_min'] = pct(min(float(V[k]) for k in ks_))
+if all(f'P3F_{d}_er2000p_gap_closed' in V for d in D3):
+    g_ = [float(V[f'P3F_{d}_er2000p_gap_closed']) for d in D3]
+    V['P3R_er2000p_gap_min'], V['P3R_er2000p_gap_max'] = pct(min(g_)), pct(max(g_))
+if all(f'P3R_{d}_er2000p_orders_gap_closed' in V for d in D3):
+    g_ = [float(V[f'P3R_{d}_er2000p_orders_gap_closed']) for d in D3]
+    V['P3R_er2000p_orders_gap_min'], V['P3R_er2000p_orders_gap_max'] = pct(min(g_)), pct(max(g_))
+    V['P3R_er2000p_orders_done'] = 'yes'
+
+if RESX.exists():
+    MR = tuple(m for m in MX) + (('er2000p',) if all(f'{DSX[d]}/er2000p' in PX for d in DSX) else ())
+    V['P3R_fpr_pool_done'] = 'yes' if 'er2000p' in MR else 'no'
+    for lv, a in LV.items():
+        V[f'P3R_upto_maxdev{lv}'] = f3(max(abs(fx(d, m, 'recall_seen', a=a).mean() - fx(d, m, 'recall_seen', th='upto', a=a).mean())
+                                          for d in DSX for m in MR))
+        tf_ = [fx(d, m, 'test_fpr', a=a).mean() for d in DSX for m in MR]
+        V[f'P3R_tfpr{lv}_min'], V[f'P3R_tfpr{lv}_max'] = f3(min(tf_)), f3(max(tf_))
+    for d in DSX:
+        for m in MR:
+            V[f'P3R_{d}_{m}_pauc5'] = f3(fx(d, m, 'pauc5_seen').mean())
+            V[f'P3R_{d}_{m}_auc'] = f'{fx(d, m, "auc_seen").mean():.3f}'
+            for lv, a in LV.items():
+                V[f'P3R_{d}_{m}_rr{lv}'] = f3(fx(d, m, 'recall_seen', a=a).mean())
+                V[f'P3R_{d}_{m}_ro{lv}'] = f3(fx(d, m, 'recall_old', a=a).mean())
+                V[f'P3R_{d}_{m}_rn{lv}'] = f3(fx(d, m, 'recall_new', a=a).mean())
+        for rep in [r_ for r_ in ('er2000', 'er2000p') if r_ in MR]:
+            for o in ('naive', 'ewc', 'lwf', 'agem2'):
+                for key, tag in (('recall_old', 'old'), ('recall_new', 'new'), ('pauc5_seen', 'pauc')):
+                    for lv, a in (LV.items() if tag != 'pauc' else [('', '1pct')]):
+                        x, y = fx(d, rep, key, a=a), fx(d, o, key, a=a)
+                        V[f'P3R_{d}_{rep}_vs_{o}_{tag}_d{lv}'] = f'{np.mean(x - y):+.3f}'
+                        V[f'P3R_{d}_{rep}_vs_{o}_{tag}_p{lv}'] = pfmt(stats.ttest_rel(x, y).pvalue) if np.any(x != y) else 'n/a'
+        # ranges over the four non-replay CNN strategies
+        for lv, a in LV.items():
+            ro = [fx(d, o, 'recall_old', a=a).mean() for o in ('naive', 'ewc', 'lwf', 'agem2')]
+            rn = [fx(d, o, 'recall_new', a=a).mean() for o in ('naive', 'ewc', 'lwf', 'agem2')]
+            V[f'P3R_{d}_nonrep_ro{lv}_min'], V[f'P3R_{d}_nonrep_ro{lv}_max'] = f3(min(ro)), f3(max(ro))
+            V[f'P3R_{d}_nonrep_rn{lv}_min'], V[f'P3R_{d}_nonrep_rn{lv}_max'] = f3(min(rn)), f3(max(rn))
+        pa = [fx(d, o, 'pauc5_seen').mean() for o in ('naive', 'ewc', 'lwf', 'agem2')]
+        V[f'P3R_{d}_nonrep_pauc_min'], V[f'P3R_{d}_nonrep_pauc_max'] = f3(min(pa)), f3(max(pa))
+    # attribution among alerts for the pooled configuration (argmax point, stored confusion matrices)
+    if all(RP[d] is not None for d in D3):
+        for d in D3:
+            vo = []
+            for k in sorted(RP[d]):
+                r_ = RP[d][k][0]
+                cm_ = np.array(r_['stages'][-1]['cm'], float); nrm_ = r_['classes'].index('normal')
+                att = [c for c in r_['stages'][-1]['seen'] if c != nrm_]
+                old = [c for c in r_['stages'][1]['seen'] if c != nrm_]
+                vo.append(np.trace(cm_[np.ix_(old, old)]) / cm_[np.ix_(old, att)].sum())
+            V[f'P3R_{d}_er2000p_attr_old'] = f3(np.mean(vo))
+        ap_ = [float(V[f'P3R_{d}_er2000p_attr_old']) for d in D3]
+        V['P3R_attr_old_erp_min'], V['P3R_attr_old_erp_max'] = f3(min(ap_)), f3(max(ap_))
+        both = [float(V[f'P3X_{d}_er2000_attr_old']) for d in D3] + ap_
+        V['P3R_attr_old_rep_min'], V['P3R_attr_old_rep_max'] = f3(min(both)), f3(max(both))
+
 for d in ('TON', 'UNSW', 'NB'):
     f1 = [float(V[f'{d}_{s}_fpr_t1']) for s in STRATS if s != 'agem']
     V[f'{d}_fpr_t1_min_noagem'], V[f'{d}_fpr_t1_max_noagem'] = f3(min(f1)), f3(max(f1))
@@ -858,7 +976,48 @@ V['oracle_ci_bound_TU'] = f3(max(abs(float(b)) for d in ('TON', 'UNSW') for s in
                                  for b in V[f'{d}_{s}_oracle_ci'].strip('[]').split(', ')))
 V['oracle_max_abs'] = f3(max(abs(r[5]) for r in oracle_rows))
 V['oracle_zd_max_abs'] = f3(max(abs(r[6]) for r in oracle_rows))
+def table_fixedfpr():
+    """Round 2: recall after the last task at a matched benign FPR (current-task benign validation quantile)."""
+    if not RESX.exists():
+        return PENDING_CELL
+    L = ['| Dataset | Strategy | Earlier tasks, 1% | Newest task, 1% | All seen, 0.5% | All seen, 1% | All seen, 5% | Partial AUC (FPR ≤ 0.05) |',
+         '|---|---|---|---|---|---|---|---|']
+    order = ('naive', 'ewc', 'lwf', 'agem2', 'er500', 'er2000', 'er2000p', 'joint', 'rf_er2000')
+    nm = dict(SNAME, agem2='A-GEM', rf_er2000='RF + memory')
+    for d in DSX:
+        for m in order:
+            if f'P3R_{d}_{m}_ro1' not in V:
+                continue
+            L.append(f"| {SHORTNAME[d]} | {nm[m]} | {V[f'P3R_{d}_{m}_ro1']} | {V[f'P3R_{d}_{m}_rn1']} | {V[f'P3R_{d}_{m}_rr05']} | "
+                     f"{V[f'P3R_{d}_{m}_rr1']} | {V[f'P3R_{d}_{m}_rr5']} | {V[f'P3R_{d}_{m}_pauc5']} |")
+    return '\n'.join(L)
+
+
+if V.get('P3S_done') == 'yes':
+    V['P3S_wa_absmax'] = f3(max(abs(float(V[f'P3S_{d}_wa_vs_er_d'])) for d in D3))
+    if all(f'P3S_{d}_derppa0k_vs_derpp_d' in V and f'P3S_{d}_derer_vs_dererk_d' in V for d in D3):
+        # verdict on the logit term once the controls with the extra pass kept exist (exploratory, uncorrected p)
+        lo_hurt = [d for d in D3 if float(V[f'P3S_{d}_derppa0k_vs_derpp_d']) > 0 and pv_(V[f'P3S_{d}_derppa0k_vs_derpp_p']) < 0.05]
+        lo_help = [d for d in D3 if float(V[f'P3S_{d}_derppa0k_vs_derpp_d']) < 0 and pv_(V[f'P3S_{d}_derppa0k_vs_derpp_p']) < 0.05]
+        er_help = [d for d in D3 if float(V[f'P3S_{d}_derer_vs_dererk_d']) > 0 and pv_(V[f'P3S_{d}_derer_vs_dererk_p']) < 0.05]
+        er_hurt = [d for d in D3 if float(V[f'P3S_{d}_derer_vs_dererk_d']) < 0 and pv_(V[f'P3S_{d}_derer_vs_dererk_p']) < 0.05]
+        parts = []
+        parts.append('Within DER++ the logit term ' + (f'lowered macro-F1 on {names(lo_hurt)}' if lo_hurt else 'made no clear difference')
+                     + (f' and raised it on {names(lo_help)}' if lo_help else ''))
+        parts.append('added to the ER-2000 loss it ' + (f'raised macro-F1 on {names(er_help)}' if er_help else
+                                                         (f'lowered macro-F1 on {names(er_hurt)}' if er_hurt else 'made no clear difference')))
+        if not (lo_hurt or lo_help or er_help or er_hurt):
+            V['P3S_derpp_ctrl_verdict'] = ('With the pass held fixed, the logit term made no clear difference either within DER++ or added '
+                                           'to the ER-2000 loss, so matching stored outputs added nothing measurable to replaying labelled records.')
+        else:
+            V['P3S_derpp_ctrl_verdict'] = '; '.join(parts) + '.'
+        V['P3S_ctrl_done'] = 'yes'
+
+
 V['table:main'] = table_main()
+V['table:fixedfpr'] = table_fixedfpr()
+if 'P3R_TON_er2000p_rn1' in V:
+    V['P3R_TON_er2000p_new_gap_max'] = f3(max(float(V[f'P3R_TON_{o}_rn1']) for o in ('naive', 'ewc', 'lwf', 'agem2')) - float(V['P3R_TON_er2000p_rn1']))
 V['table:tasks'] = table_tasks()
 V['table:orders'] = table_orders()
 V['table:oracle'] = table_oracle()

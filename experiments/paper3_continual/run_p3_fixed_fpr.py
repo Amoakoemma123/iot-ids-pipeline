@@ -46,6 +46,8 @@ CNN = ('naive', 'ewc', 'lwf', 'agem2', 'er2000', 'er500', 'joint')
 RF = ('rf_er2000', 'rf_joint')
 REF = {s: (R.OUT, 'main') for s in CNN}
 REF.update(agem2=(R.OUT_FINAL, 'main'), rf_er2000=(R.OUT_FINAL, 'rfmem'), rf_joint=(R.OUT_FINAL, 'rfmem'))
+CNN = CNN + ('er2000p',)   # review round 2 (2026-12-12): pooled replay (memory added once to the pool), now the primary ER
+REF['er2000p'] = (R.OUT_FINAL, 'replayabl')
 
 
 def attack_score(lg, seen, nrm):
@@ -141,13 +143,18 @@ def phase_rf(ds, seeds):
             print(f'{ds} {name} s{seed}: {r["wall_s"]:.0f} s, cm matches stored {same}', flush=True)
 
 
-def op_point(sv_ben, ste, yte, nrm, seen, alpha):
+def op_point(sv_ben, ste, yte, nrm, seen, alpha, new=None):
     thr = np.quantile(sv_ben, 1 - alpha, method='higher')
     flag = ste > thr
     ben = yte == nrm
     att_seen = np.isin(yte, seen) & ~ben
-    return dict(thr=float(thr), val_fpr=float((sv_ben > thr).mean()), test_fpr=float(flag[ben].mean()),
-                recall_seen=float(flag[att_seen].mean()), recall_all=float(flag[~ben].mean()))
+    out = dict(thr=float(thr), val_fpr=float((sv_ben > thr).mean()), test_fpr=float(flag[ben].mean()),
+               recall_seen=float(flag[att_seen].mean()), recall_all=float(flag[~ben].mean()))
+    if new is not None:   # review round 2 (2026-12-12): recall split into earlier tasks' and the current task's attacks
+        is_new = np.isin(yte, new) & ~ben
+        old = att_seen & ~is_new
+        out.update(recall_old=float(flag[old].mean()) if old.any() else None, recall_new=float(flag[is_new].mean()))
+    return out
 
 
 def phase_analyze():
@@ -179,11 +186,14 @@ def phase_analyze():
                     row = dict(task=t, n_val_benign_cur=int(len(ben_cur)), n_val_benign_upto=int(len(ben_upto)),
                                argmax_fpr=float(1 - cm[nrm, nrm] / cm[nrm].sum()),
                                argmax_recall_seen=float(1 - cm[att_seen, nrm].sum() / cm[att_seen].sum()),
-                               auc_seen=float(roc_auc_score(yte[m_seen] != nrm, ste[m_seen])))
+                               auc_seen=float(roc_auc_score(yte[m_seen] != nrm, ste[m_seen])),
+                               # review round 2: standardised partial AUC up to FPR 0.05 (McClish), seen classes
+                               pauc5_seen=float(roc_auc_score(yte[m_seen] != nrm, ste[m_seen], max_fpr=0.05)))
+                    new = [c for c in T[t]['classes'] if c != nrm]
                     for a in ALPHAS:
                         tag = atag(a)
-                        row[f'cur_{tag}'] = op_point(sva[ben_cur], ste, yte, nrm, seen, a)
-                        row[f'upto_{tag}'] = op_point(sva[ben_upto], ste, yte, nrm, seen, a)
+                        row[f'cur_{tag}'] = op_point(sva[ben_cur], ste, yte, nrm, seen, a, new)
+                        row[f'upto_{tag}'] = op_point(sva[ben_upto], ste, yte, nrm, seen, a, new)
                     st_rows.append(row)
                 rows.append(dict(seed=r['seed'], cm_matches_stored=r['cm_matches_stored'], stages=st_rows))
             per_run[f'{ds}/{name}'] = rows
@@ -194,13 +204,15 @@ def phase_analyze():
                 def put(key, vals):
                     v = np.asarray(vals, float)
                     A[key] = dict(mean=float(v.mean()), sd=float(v.std(ddof=1)) if len(v) > 1 else 0.0)
-                for key in ('argmax_fpr', 'argmax_recall_seen', 'auc_seen'):
+                for key in ('argmax_fpr', 'argmax_recall_seen', 'auc_seen', 'pauc5_seen'):
                     put(key, [x['stages'][t][key] for x in rows])
                 for th in ('cur', 'upto'):
                     for a in ALPHAS:
                         tag = f'{th}_{atag(a)}'
-                        for m in ('test_fpr', 'recall_seen', 'recall_all', 'val_fpr'):
-                            put(f'{tag}_{m}', [x['stages'][t][tag][m] for x in rows])
+                        for m in ('test_fpr', 'recall_seen', 'recall_all', 'val_fpr', 'recall_old', 'recall_new'):
+                            vals = [x['stages'][t][tag].get(m) for x in rows]
+                            if all(v is not None for v in vals):
+                                put(f'{tag}_{m}', vals)
                 A['n_val_benign_cur'] = rows[0]['stages'][t]['n_val_benign_cur']
                 A['n_val_benign_upto'] = rows[0]['stages'][t]['n_val_benign_upto']
                 agg.append(dict(task=t, **A))
