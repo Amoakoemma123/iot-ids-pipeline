@@ -124,3 +124,7 @@ See the docstrings of each script for the experiment groups.
 ## License
 
 CC BY 4.0 (as version 1).
+
+## Licence
+
+Code: MIT (`LICENSE`). Result files: CC BY 4.0 (`LICENSE-RESULTS.md`). The datasets are not included and stay under their providers' terms.
