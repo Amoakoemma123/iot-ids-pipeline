@@ -1,0 +1,312 @@
+{
+ "cfg": {
+  "kind": "local",
+  "algo": "fedavg",
+  "part": "dir",
+  "alpha": 0.5,
+  "n_clients": 4,
+  "rounds": 50,
+  "local_epochs": 2,
+  "lr": 0.002
+ },
+ "rep": 5,
+ "client_sizes": [
+  10611,
+  16257,
+  16520,
+  21661
+ ],
+ "per_client": [
+  {
+   "selected_round": 33,
+   "val_f1_selected": 0.5055831303731083,
+   "test_f1_selected": 0.46137863323768474,
+   "test_f1_final": 0.46831141492420986,
+   "model_params": 23949,
+   "n": 10611,
+   "n_features": 18,
+   "test_selected_full": {
+    "f1": 0.46137863323768474,
+    "acc": 0.6689091782796732,
+    "per_class_recall": {
+     "Normal": 0.0,
+     "Backdoor": 0.5006090133982948,
+     "DDoS_HTTP": 0.4715821812596006,
+     "DDoS_ICMP": 1.0,
+     "DDoS_TCP": 1.0,
+     "DDoS_UDP": 0.9786324786324786,
+     "MITM": 0.0,
+     "Port_Scanning": 1.0,
+     "Ransomware": 0.4891304347826087,
+     "SQL_injection": 0.0,
+     "Uploading": 0.0,
+     "Vulnerability_scanner": 1.0,
+     "XSS": 0.0
+    },
+    "per_class_f1": {
+     "Normal": 0.0,
+     "Backdoor": 0.47790697674418603,
+     "DDoS_HTTP": 0.6375908618899273,
+     "DDoS_ICMP": 0.9029991894082681,
+     "DDoS_TCP": 1.0,
+     "DDoS_UDP": 0.9892008639308856,
+     "MITM": 0.0,
+     "Port_Scanning": 1.0,
+     "Ransomware": 0.4113003739094308,
+     "SQL_injection": 0.0,
+     "Uploading": 0.0,
+     "Vulnerability_scanner": 0.5789239662072032,
+     "XSS": 0.0
+    },
+    "pr_auc_macro": 0.5804439122675593,
+    "benign_fpr": 1.0,
+    "attack_detection": 1.0
+   }
+  },
+  {
+   "selected_round": 45,
+   "val_f1_selected": 0.6650844220497282,
+   "test_f1_selected": 0.6279291014169761,
+   "test_f1_final": 0.6232405192206202,
+   "model_params": 23949,
+   "n": 16257,
+   "n_features": 25,
+   "test_selected_full": {
+    "f1": 0.6279291014169761,
+    "acc": 0.7755085695979497,
+    "per_class_recall": {
+     "Normal": 0.99302649930265,
+     "Backdoor": 0.34774665042630937,
+     "DDoS_HTTP": 0.4715821812596006,
+     "DDoS_ICMP": 0.9988031119090365,
+     "DDoS_TCP": 0.9899451553930531,
+     "DDoS_UDP": 1.0,
+     "MITM": 1.0,
+     "Port_Scanning": 1.0,
+     "Ransomware": 0.9476284584980237,
+     "SQL_injection": 0.9938650306748467,
+     "Uploading": 0.27586206896551724,
+     "Vulnerability_scanner": 0.03225806451612903,
+     "XSS": 0.0
+    },
+    "per_class_f1": {
+     "Normal": 0.9965010496850945,
+     "Backdoor": 0.5039717563989409,
+     "DDoS_HTTP": 0.6375908618899273,
+     "DDoS_ICMP": 0.9994011976047904,
+     "DDoS_TCP": 0.9949471750114837,
+     "DDoS_UDP": 0.9991993594875901,
+     "MITM": 0.8653846153846154,
+     "Port_Scanning": 0.9934092270820851,
+     "Ransomware": 0.6305062458908612,
+     "SQL_injection": 0.17197452229299362,
+     "Uploading": 0.3076923076923077,
+     "Vulnerability_scanner": 0.0625,
+     "XSS": 0.0
+    },
+    "pr_auc_macro": 0.7356631772385952,
+    "benign_fpr": 0.00697350069735007,
+    "attack_detection": 1.0
+   }
+  },
+  {
+   "selected_round": 26,
+   "val_f1_selected": 0.606446370088523,
+   "test_f1_selected": 0.5903561549953215,
+   "test_f1_final": 0.5462476133281022,
+   "model_params": 23949,
+   "n": 16520,
+   "n_features": 27,
+   "test_selected_full": {
+    "f1": 0.5903561549953215,
+    "acc": 0.8071440012814352,
+    "per_class_recall": {
+     "Normal": 1.0,
+     "Backdoor": 1.0,
+     "DDoS_HTTP": 0.4715821812596006,
+     "DDoS_ICMP": 0.990424895272292,
+     "DDoS_TCP": 1.0,
+     "DDoS_UDP": 0.9951923076923077,
+     "MITM": 0.9333333333333333,
+     "Port_Scanning": 0.0,
+     "Ransomware": 0.0,
+     "SQL_injection": 0.2147239263803681,
+     "Uploading": 0.41379310344827586,
+     "Vulnerability_scanner": 0.9807987711213517,
+     "XSS": 0.0
+    },
+    "per_class_f1": {
+     "Normal": 0.9942223249364456,
+     "Backdoor": 0.7644320297951583,
+     "DDoS_HTTP": 0.6369294605809128,
+     "DDoS_ICMP": 0.995189416716777,
+     "DDoS_TCP": 0.7245033112582782,
+     "DDoS_UDP": 0.9975903614457832,
+     "MITM": 0.9655172413793104,
+     "Port_Scanning": 0.0,
+     "Ransomware": 0.0,
+     "SQL_injection": 0.3225806451612903,
+     "Uploading": 0.4444444444444444,
+     "Vulnerability_scanner": 0.8292207792207792,
+     "XSS": 0.0
+    },
+    "pr_auc_macro": 0.663058499958161,
+    "benign_fpr": 0.0,
+    "attack_detection": 0.9975810353168844
+   }
+  },
+  {
+   "selected_round": 50,
+   "val_f1_selected": 0.7028799748937614,
+   "test_f1_selected": 0.6959104766667118,
+   "test_f1_final": 0.6959104766667118,
+   "model_params": 23949,
+   "n": 21661,
+   "n_features": 24,
+   "test_selected_full": {
+    "f1": 0.6959104766667118,
+    "acc": 0.9120615088899567,
+    "per_class_recall": {
+     "Normal": 0.9456066945606695,
+     "Backdoor": 0.9908647990255786,
+     "DDoS_HTTP": 0.8986175115207373,
+     "DDoS_ICMP": 1.0,
+     "DDoS_TCP": 1.0,
+     "DDoS_UDP": 0.9925213675213675,
+     "MITM": 0.9111111111111111,
+     "Port_Scanning": 1.0,
+     "Ransomware": 0.4575098814229249,
+     "SQL_injection": 0.0,
+     "Uploading": 0.0,
+     "Vulnerability_scanner": 0.9109062980030722,
+     "XSS": 0.0
+    },
+    "per_class_f1": {
+     "Normal": 0.9692637598284489,
+     "Backdoor": 0.8294672444557737,
+     "DDoS_HTTP": 0.7753479125248509,
+     "DDoS_ICMP": 0.9976119402985074,
+     "DDoS_TCP": 1.0,
+     "DDoS_UDP": 0.9943805191329944,
+     "MITM": 0.9534883720930233,
+     "Port_Scanning": 0.9987951807228915,
+     "Ransomware": 0.6210596914822267,
+     "SQL_injection": 0.0,
+     "Uploading": 0.0,
+     "Vulnerability_scanner": 0.9074215761285387,
+     "XSS": 0.0
+    },
+    "pr_auc_macro": 0.7476133335296928,
+    "benign_fpr": 0.05439330543933055,
+    "attack_detection": 0.9988388969521045
+   }
+  }
+ ],
+ "label_dist": [
+  {
+   "js": 0.22889406977853638,
+   "tv": 0.4253256585726096,
+   "top2": 0.568655169164075,
+   "n": 10611,
+   "n_classes": 10
+  },
+  {
+   "js": 0.16387193034718367,
+   "tv": 0.38279305457273194,
+   "top2": 0.5815956203481577,
+   "n": 16257,
+   "n_classes": 13
+  },
+  {
+   "js": 0.16079004391117738,
+   "tv": 0.3706781146207644,
+   "top2": 0.6266949152542373,
+   "n": 16520,
+   "n_classes": 12
+  },
+  {
+   "js": 0.1468691582981796,
+   "tv": 0.363357845528612,
+   "top2": 0.43474447163104196,
+   "n": 21661,
+   "n_classes": 13
+  }
+ ],
+ "test_f1_selected_mean": 0.5938935915791735,
+ "seconds": 56.27028822898865,
+ "code_version": "73dfa19-dirty",
+ "det": false,
+ "data_info": {
+  "n_sampled": 327622,
+  "dropped_high_cardinality": [
+   "icmp.checksum",
+   "tcp.ack_raw",
+   "tcp.checksum"
+  ],
+  "one_hot": [
+   "http.request.method",
+   "http.request.version",
+   "tcp.flags",
+   "mqtt.conack.flags",
+   "mqtt.conflags",
+   "mqtt.hdrflags",
+   "mqtt.protoname",
+   "mqtt.topic"
+  ],
+  "cap_per_file": 15000,
+  "n_exact_dup": 226569,
+  "n_conflicting": 984,
+  "dropped_classes": {
+   "OS_Fingerprinting": 1,
+   "Password": 47
+  },
+  "class_counts": {
+   "Normal": 17248,
+   "Backdoor": 13136,
+   "DDoS_HTTP": 5215,
+   "DDoS_ICMP": 13373,
+   "DDoS_TCP": 8752,
+   "DDoS_UDP": 15032,
+   "MITM": 367,
+   "Port_Scanning": 6637,
+   "Ransomware": 8101,
+   "SQL_injection": 1305,
+   "Uploading": 233,
+   "Vulnerability_scanner": 10422,
+   "XSS": 200
+  },
+  "va_removed_vector": 7,
+  "va_removed_conflicting_label": 1,
+  "va_n_before": 12494,
+  "te_removed_vector": 8,
+  "te_removed_conflicting_label": 0,
+  "te_n_before": 12494,
+  "pooled_rule_features": [
+   "icmp.seq_le",
+   "http.content_length",
+   "http.response",
+   "http.tls_port",
+   "tcp.ack",
+   "tcp.connection.syn",
+   "tcp.connection.synack",
+   "tcp.flags.ack",
+   "tcp.len",
+   "tcp.seq",
+   "udp.stream",
+   "mqtt.ver",
+   "mbtcp.len",
+   "mbtcp.trans_id",
+   "http.request.method_0.0",
+   "http.request.method_get",
+   "http.request.version_0",
+   "http.request.version_0.0",
+   "http.request.version_http/1.1",
+   "tcp.flags_0.0",
+   "tcp.flags_0x00000002",
+   "tcp.flags_0x00000010",
+   "tcp.flags_0x00000018",
+   "tcp.flags_1.0",
+   "mqtt.protoname_0.0"
+  ]
+ }
+}

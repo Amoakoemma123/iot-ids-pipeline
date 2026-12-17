@@ -1,0 +1,263 @@
+{
+ "cfg": {
+  "kind": "local",
+  "algo": "fedavg",
+  "part": "dir",
+  "alpha": 0.5,
+  "n_clients": 4,
+  "rounds": 50,
+  "local_epochs": 2,
+  "lr": 0.003
+ },
+ "rep": 8,
+ "client_sizes": [
+  3718,
+  12967,
+  17273,
+  40209
+ ],
+ "per_client": [
+  {
+   "selected_round": 50,
+   "val_f1_selected": 0.35935213184266834,
+   "test_f1_selected": 0.3543526023906309,
+   "test_f1_final": 0.3543526023906309,
+   "model_params": 23754,
+   "n": 3718,
+   "n_features": 39,
+   "test_selected_full": {
+    "f1": 0.3543526023906309,
+    "acc": 0.6801822934119697,
+    "per_class_recall": {
+     "analysis": 0.576271186440678,
+     "backdoor": 0.0,
+     "dos": 0.7525773195876289,
+     "exploits": 0.40750090155066715,
+     "fuzzers": 0.9243813015582035,
+     "generic": 0.8625429553264605,
+     "normal": 0.7948750965748133,
+     "reconnaissance": 0.0,
+     "shellcode": 0.006097560975609756,
+     "worms": 0.0
+    },
+    "per_class_f1": {
+     "analysis": 0.33170731707317075,
+     "backdoor": 0.0,
+     "dos": 0.18580973592109448,
+     "exploits": 0.5634505110944902,
+     "fuzzers": 0.6481362467866324,
+     "generic": 0.9202566452795601,
+     "normal": 0.8828661327231121,
+     "reconnaissance": 0.0,
+     "shellcode": 0.011299435028248588,
+     "worms": 0.0
+    },
+    "pr_auc_macro": 0.44303754885030366,
+    "benign_fpr": 0.20512490342518672,
+    "attack_detection": 0.9937106918238994
+   }
+  },
+  {
+   "selected_round": 47,
+   "val_f1_selected": 0.395700667214853,
+   "test_f1_selected": 0.40140640294168833,
+   "test_f1_final": 0.36693623865947556,
+   "model_params": 23754,
+   "n": 12967,
+   "n_features": 37,
+   "test_selected_full": {
+    "f1": 0.40140640294168833,
+    "acc": 0.6925139065746264,
+    "per_class_recall": {
+     "analysis": 0.06779661016949153,
+     "backdoor": 0.2608695652173913,
+     "dos": 0.7242268041237113,
+     "exploits": 0.16552470248827983,
+     "fuzzers": 0.26306141154903756,
+     "generic": 0.8969072164948454,
+     "normal": 0.9701261910893639,
+     "reconnaissance": 0.9692470837751855,
+     "shellcode": 0.20121951219512196,
+     "worms": 0.0
+    },
+    "per_class_f1": {
+     "analysis": 0.12698412698412698,
+     "backdoor": 0.22857142857142856,
+     "dos": 0.23338870431893688,
+     "exploits": 0.28263546798029554,
+     "fuzzers": 0.3886255924170616,
+     "generic": 0.8529411764705882,
+     "normal": 0.8862486766262793,
+     "reconnaissance": 0.7003831417624521,
+     "shellcode": 0.3142857142857143,
+     "worms": 0.0
+    },
+    "pr_auc_macro": 0.5456205213411358,
+    "benign_fpr": 0.029873808910636106,
+    "attack_detection": 0.7621243885394828
+   }
+  },
+  {
+   "selected_round": 50,
+   "val_f1_selected": 0.5080613770588867,
+   "test_f1_selected": 0.5242478274148069,
+   "test_f1_final": 0.5242478274148069,
+   "model_params": 23754,
+   "n": 17273,
+   "n_features": 41,
+   "test_selected_full": {
+    "f1": 0.5242478274148069,
+    "acc": 0.7944507740768045,
+    "per_class_recall": {
+     "analysis": 0.03389830508474576,
+     "backdoor": 0.2391304347826087,
+     "dos": 0.0,
+     "exploits": 0.9282365668950595,
+     "fuzzers": 0.9335472043996333,
+     "generic": 0.8625429553264605,
+     "normal": 0.7644862219933042,
+     "reconnaissance": 0.7645811240721103,
+     "shellcode": 0.39634146341463417,
+     "worms": 0.2777777777777778
+    },
+    "per_class_f1": {
+     "analysis": 0.0625,
+     "backdoor": 0.2222222222222222,
+     "dos": 0.0,
+     "exploits": 0.7943218639098905,
+     "fuzzers": 0.6943923640702233,
+     "generic": 0.9253456221198156,
+     "normal": 0.8663991244071507,
+     "reconnaissance": 0.7798810167658193,
+     "shellcode": 0.4626334519572954,
+     "worms": 0.43478260869565216
+    },
+    "pr_auc_macro": 0.5678396429443477,
+    "benign_fpr": 0.23551377800669585,
+    "attack_detection": 0.9997204751921733
+   }
+  },
+  {
+   "selected_round": 39,
+   "val_f1_selected": 0.42245174077388103,
+   "test_f1_selected": 0.4185928337212369,
+   "test_f1_final": 0.3865919689232447,
+   "model_params": 23754,
+   "n": 40209,
+   "n_features": 35,
+   "test_selected_full": {
+    "f1": 0.4185928337212369,
+    "acc": 0.7873466925809263,
+    "per_class_recall": {
+     "analysis": 0.288135593220339,
+     "backdoor": 0.0,
+     "dos": 0.007731958762886598,
+     "exploits": 0.9358095924990985,
+     "fuzzers": 0.3689275893675527,
+     "generic": 0.8642611683848798,
+     "normal": 0.9626577388617049,
+     "reconnaissance": 0.30858960763520676,
+     "shellcode": 0.35365853658536583,
+     "worms": 0.0
+    },
+    "per_class_f1": {
+     "analysis": 0.26356589147286824,
+     "backdoor": 0.0,
+     "dos": 0.015345268542199489,
+     "exploits": 0.8097987205492276,
+     "fuzzers": 0.4708979233694063,
+     "generic": 0.9254829806807727,
+     "normal": 0.8947399916222847,
+     "reconnaissance": 0.44359756097560976,
+     "shellcode": 0.3625,
+     "worms": 0.0
+    },
+    "pr_auc_macro": 0.5132792157231643,
+    "benign_fpr": 0.037342261138295134,
+    "attack_detection": 0.7946890286512928
+   }
+  }
+ ],
+ "label_dist": [
+  {
+   "js": 0.20496131581672464,
+   "tv": 0.4585029613432252,
+   "top2": 0.5408821947283486,
+   "n": 3718,
+   "n_classes": 10
+  },
+  {
+   "js": 0.11121698060024225,
+   "tv": 0.2651943951844146,
+   "top2": 0.7369476363075499,
+   "n": 12967,
+   "n_classes": 10
+  },
+  {
+   "js": 0.30360210171957974,
+   "tv": 0.5272562321277158,
+   "top2": 0.767498407919875,
+   "n": 17273,
+   "n_classes": 10
+  },
+  {
+   "js": 0.054829318853251534,
+   "tv": 0.21335070329232808,
+   "top2": 0.845930015668134,
+   "n": 40209,
+   "n_classes": 10
+  }
+ ],
+ "test_f1_selected_mean": 0.42464991661709073,
+ "seconds": 100.44251036643982,
+ "code_version": "73dfa19-dirty",
+ "det": false,
+ "data_info": {
+  "va_removed_vector": 969,
+  "va_removed_conflicting_label": 968,
+  "va_n_before": 15894,
+  "te_removed_vector": 973,
+  "te_removed_conflicting_label": 972,
+  "te_n_before": 15894,
+  "pooled_rule_features": [
+   "dur",
+   "spkts",
+   "dpkts",
+   "sbytes",
+   "dbytes",
+   "rate",
+   "sttl",
+   "dttl",
+   "sload",
+   "dload",
+   "sloss",
+   "dloss",
+   "sinpkt",
+   "dinpkt",
+   "sjit",
+   "djit",
+   "swin",
+   "stcpb",
+   "dtcpb",
+   "dwin",
+   "tcprtt",
+   "synack",
+   "ackdat",
+   "smean",
+   "dmean",
+   "response_body_len",
+   "ct_srv_src",
+   "ct_state_ttl",
+   "ct_dst_ltm",
+   "ct_src_dport_ltm",
+   "ct_dst_sport_ltm",
+   "ct_dst_src_ltm",
+   "ct_src_ltm",
+   "ct_srv_dst",
+   "service_dns",
+   "service_http",
+   "state_fin",
+   "state_int"
+  ]
+ }
+}

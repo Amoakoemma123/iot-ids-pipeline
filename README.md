@@ -26,6 +26,15 @@ https://doi.org/10.5281/zenodo.21844113
   `experiments/paper4_federated/prepare_nbaiot.py` (3% sample per device–class file, seed 42; counts in `dataset4/`).
   Final-round diagnostics (blocked per-site split, label-prior correction, DP-SGD with SGD-momentum and a larger batch)
   are in `experiments/paper4_federated/run_p4final.py`, results in `results_p4final/<dataset>/<experiment>/seed<r>.json`.
+  **Version 3 (2026-12)**: `run_p4v3.py` (leak-free federated protocol: client-side feature selection and scaling,
+  vector-disjoint evaluation sets, blocked per-site splits in capture order; site partitions, label-matched controls,
+  Dirichlet partitions; FedAvg, FedProx, FedAdam, SCAFFOLD, FedLC, FedBN, Ditto, fine-tuning; joint tuning on separate
+  repetitions; partial participation; DP-SGD; MLP, permuted-feature and tree references), `analyze_p4v3.py`
+  (pre-declared primary family H1-H4, Holm correction, TOST equivalence; writes the macros and tables),
+  `figures_p4v3.py`, `deploy_p4v3.py` (CPU latency, memory, communication), `edge/profile_edge.py` (Edge-IIoTset host
+  structure) and the queue `p4v3_queue.sh`. Every run record is in `results_v3/<dataset>/<variant>/<experiment>/seed<r>.json`
+  with `summary.json` from the analysis; the cached arrays in `results_v3/_data/` are not included (only their JSON
+  descriptions), so the runs rebuild them from the original datasets.
 * **Paper 3 (class-incremental learning)** — `experiments/paper3_continual/run_cl_v2.py` (replaces the
   version-1 `experiments/continual_learning/`): benign traffic in every task, pre-processing fitted on Task 0
   only, fine-tuning, joint retraining, online EWC, LwF, A-GEM and experience replay, five seeds and four random
@@ -117,6 +126,8 @@ From the archive root:
     python -m experiments.paper4_federated.run_fl_v2 --dataset TON_IoT --group core --seeds 0,1,2,3,4   # Paper 4
     python -m experiments.paper4_federated.prepare_nbaiot                                           # N-BaIoT sample
     python -m experiments.paper4_federated.run_fl_v2 --dataset N_BaIoT --group device --seeds 0,1,2,3,4
+    python -m experiments.paper4_federated.run_p4v3 --dataset TON_IoT --group tune --seeds 0  # Paper 4 v3 (then main, models, partial, dp ...; order in p4v3_queue.sh)
+    python -m experiments.paper4_federated.analyze_p4v3                                             # H1-H4, tables
     python -m experiments.paper3_continual.run_cl_v2 --dataset TON_IoT --group tune     # Paper 3 (then main, orders, oracle, rf)
 
 See the docstrings of each script for the experiment groups.

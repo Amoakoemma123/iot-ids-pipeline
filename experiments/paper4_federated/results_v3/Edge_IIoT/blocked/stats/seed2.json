@@ -1,0 +1,384 @@
+{
+ "cfg": {
+  "kind": "stats"
+ },
+ "rep": 2,
+ "info": {
+  "n_sampled": 327622,
+  "dropped_high_cardinality": [
+   "icmp.checksum",
+   "tcp.ack_raw",
+   "tcp.checksum"
+  ],
+  "one_hot": [
+   "http.request.method",
+   "http.request.version",
+   "tcp.flags",
+   "mqtt.conack.flags",
+   "mqtt.conflags",
+   "mqtt.hdrflags",
+   "mqtt.protoname",
+   "mqtt.topic"
+  ],
+  "cap_per_file": 15000,
+  "n_exact_dup": 226569,
+  "n_conflicting": 984,
+  "dropped_classes": {
+   "OS_Fingerprinting": 1,
+   "Password": 47
+  },
+  "class_counts": {
+   "Normal": 17248,
+   "Backdoor": 13136,
+   "DDoS_HTTP": 5215,
+   "DDoS_ICMP": 13373,
+   "DDoS_TCP": 8752,
+   "DDoS_UDP": 15032,
+   "MITM": 367,
+   "Port_Scanning": 6637,
+   "Ransomware": 8101,
+   "SQL_injection": 1305,
+   "Uploading": 233,
+   "Vulnerability_scanner": 10422,
+   "XSS": 200
+  },
+  "va_removed_vector": 7,
+  "va_removed_conflicting_label": 1,
+  "va_n_before": 12494,
+  "te_removed_vector": 8,
+  "te_removed_conflicting_label": 0,
+  "te_n_before": 12494,
+  "pooled_rule_features": [
+   "icmp.seq_le",
+   "http.content_length",
+   "http.response",
+   "http.tls_port",
+   "tcp.ack",
+   "tcp.connection.syn",
+   "tcp.connection.synack",
+   "tcp.flags.ack",
+   "tcp.len",
+   "tcp.seq",
+   "udp.stream",
+   "mqtt.ver",
+   "mbtcp.len",
+   "mbtcp.trans_id",
+   "http.request.method_0.0",
+   "http.request.method_get",
+   "http.request.version_0",
+   "http.request.version_0.0",
+   "http.request.version_http/1.1",
+   "tcp.flags_0.0",
+   "tcp.flags_0x00000002",
+   "tcp.flags_0x00000010",
+   "tcp.flags_0x00000018",
+   "tcp.flags_1.0",
+   "mqtt.protoname_0.0"
+  ]
+ },
+ "dir0.5": {
+  "per_client": [
+   {
+    "js": 0.1384663118879127,
+    "tv": 0.3401572869580501,
+    "top2": 0.5130548302872062,
+    "n": 24512,
+    "n_classes": 13
+   },
+   {
+    "js": 0.06860339487784295,
+    "tv": 0.23460599749378852,
+    "top2": 0.4283185840707965,
+    "n": 22600,
+    "n_classes": 13
+   },
+   {
+    "js": 0.28836906099438664,
+    "tv": 0.49312765447579804,
+    "top2": 0.6315538608198284,
+    "n": 8392,
+    "n_classes": 10
+   },
+   {
+    "js": 0.23813633297575604,
+    "tv": 0.4277555024583515,
+    "top2": 0.659612362493452,
+    "n": 9545,
+    "n_classes": 13
+   }
+  ],
+  "mean_js": 0.1833937751839746,
+  "mean_tv": 0.37391161034649706,
+  "mean_top2": 0.5581349094178207,
+  "client_probe": [
+   {
+    "cls": "Normal",
+    "n": 11226,
+    "k": 4,
+    "bal_acc": 0.24368631373344815
+   },
+   {
+    "cls": "Backdoor",
+    "n": 8540,
+    "k": 4,
+    "bal_acc": 0.29280759537045803
+   },
+   {
+    "cls": "DDoS_HTTP",
+    "n": 3393,
+    "k": 4,
+    "bal_acc": 0.24549577757102986
+   },
+   {
+    "cls": "DDoS_ICMP",
+    "n": 8695,
+    "k": 4,
+    "bal_acc": 0.25432623249688746
+   },
+   {
+    "cls": "DDoS_TCP",
+    "n": 5690,
+    "k": 4,
+    "bal_acc": 0.32934326842188016
+   },
+   {
+    "cls": "DDoS_UDP",
+    "n": 9772,
+    "k": 4,
+    "bal_acc": 0.24007213143111172
+   },
+   {
+    "cls": "MITM",
+    "n": 241,
+    "k": 3,
+    "bal_acc": 0.4219576719576719
+   },
+   {
+    "cls": "Port_Scanning",
+    "n": 4317,
+    "k": 3,
+    "bal_acc": 0.3216467463479416
+   },
+   {
+    "cls": "Ransomware",
+    "n": 5267,
+    "k": 4,
+    "bal_acc": 0.25349724252073835
+   },
+   {
+    "cls": "SQL_injection",
+    "n": 849,
+    "k": 4,
+    "bal_acc": 0.21945701357466063
+   },
+   {
+    "cls": "Uploading",
+    "n": 153,
+    "k": 4,
+    "bal_acc": 0.25900900900900903
+   },
+   {
+    "cls": "Vulnerability_scanner",
+    "n": 6776,
+    "k": 4,
+    "bal_acc": 0.23650211759316564
+   },
+   {
+    "cls": "XSS",
+    "n": 130,
+    "k": 3,
+    "bal_acc": 0.3125
+   }
+  ]
+ },
+ "dir0.1": {
+  "per_client": [
+   {
+    "js": 0.18347799678669374,
+    "tv": 0.36869086071363355,
+    "top2": 0.5551079136690648,
+    "n": 34750,
+    "n_classes": 12
+   },
+   {
+    "js": 0.33373627793605937,
+    "tv": 0.5915867655412017,
+    "top2": 0.679514722608366,
+    "n": 15826,
+    "n_classes": 11
+   },
+   {
+    "js": 0.4779285689993644,
+    "tv": 0.6956154622851323,
+    "top2": 0.8742580443611372,
+    "n": 12804,
+    "n_classes": 7
+   },
+   {
+    "js": 0.28691026497775174,
+    "tv": 0.5023843343020366,
+    "top2": 0.49430796884361894,
+    "n": 1669,
+    "n_classes": 13
+   }
+  ],
+  "mean_js": 0.3205132771749673,
+  "mean_tv": 0.539569355710501,
+  "mean_top2": 0.6507971623705466,
+  "client_probe": [
+   {
+    "cls": "Normal",
+    "n": 11226,
+    "k": 4,
+    "bal_acc": 0.24178124387443645
+   },
+   {
+    "cls": "Backdoor",
+    "n": 8540,
+    "k": 3,
+    "bal_acc": 0.33093586205032266
+   },
+   {
+    "cls": "DDoS_HTTP",
+    "n": 3393,
+    "k": 3,
+    "bal_acc": 0.32508731798504525
+   },
+   {
+    "cls": "DDoS_ICMP",
+    "n": 8695,
+    "k": 3,
+    "bal_acc": 0.3439566395663956
+   },
+   {
+    "cls": "DDoS_TCP",
+    "n": 5690,
+    "k": 4,
+    "bal_acc": 0.2513999536941999
+   },
+   {
+    "cls": "DDoS_UDP",
+    "n": 9772,
+    "k": 3,
+    "bal_acc": 0.32246921304659876
+   },
+   {
+    "cls": "MITM",
+    "n": 241,
+    "k": 4,
+    "bal_acc": 0.22857142857142856
+   },
+   {
+    "cls": "Port_Scanning",
+    "n": 4317,
+    "k": 4,
+    "bal_acc": 0.2566449325484195
+   },
+   {
+    "cls": "Ransomware",
+    "n": 5267,
+    "k": 3,
+    "bal_acc": 0.49611512665024726
+   },
+   {
+    "cls": "SQL_injection",
+    "n": 849,
+    "k": 4,
+    "bal_acc": 0.26696204797708556
+   },
+   {
+    "cls": "Uploading",
+    "n": 153,
+    "k": 3,
+    "bal_acc": 0.46686159844054576
+   },
+   {
+    "cls": "Vulnerability_scanner",
+    "n": 6776,
+    "k": 3,
+    "bal_acc": 0.32876461988304095
+   },
+   {
+    "cls": "XSS",
+    "n": 130,
+    "k": 2,
+    "bal_acc": 1.0
+   }
+  ]
+ },
+ "code_version": "73dfa19",
+ "det": false,
+ "data_info": {
+  "n_sampled": 327622,
+  "dropped_high_cardinality": [
+   "icmp.checksum",
+   "tcp.ack_raw",
+   "tcp.checksum"
+  ],
+  "one_hot": [
+   "http.request.method",
+   "http.request.version",
+   "tcp.flags",
+   "mqtt.conack.flags",
+   "mqtt.conflags",
+   "mqtt.hdrflags",
+   "mqtt.protoname",
+   "mqtt.topic"
+  ],
+  "cap_per_file": 15000,
+  "n_exact_dup": 226569,
+  "n_conflicting": 984,
+  "dropped_classes": {
+   "OS_Fingerprinting": 1,
+   "Password": 47
+  },
+  "class_counts": {
+   "Normal": 17248,
+   "Backdoor": 13136,
+   "DDoS_HTTP": 5215,
+   "DDoS_ICMP": 13373,
+   "DDoS_TCP": 8752,
+   "DDoS_UDP": 15032,
+   "MITM": 367,
+   "Port_Scanning": 6637,
+   "Ransomware": 8101,
+   "SQL_injection": 1305,
+   "Uploading": 233,
+   "Vulnerability_scanner": 10422,
+   "XSS": 200
+  },
+  "va_removed_vector": 7,
+  "va_removed_conflicting_label": 1,
+  "va_n_before": 12494,
+  "te_removed_vector": 8,
+  "te_removed_conflicting_label": 0,
+  "te_n_before": 12494,
+  "pooled_rule_features": [
+   "icmp.seq_le",
+   "http.content_length",
+   "http.response",
+   "http.tls_port",
+   "tcp.ack",
+   "tcp.connection.syn",
+   "tcp.connection.synack",
+   "tcp.flags.ack",
+   "tcp.len",
+   "tcp.seq",
+   "udp.stream",
+   "mqtt.ver",
+   "mbtcp.len",
+   "mbtcp.trans_id",
+   "http.request.method_0.0",
+   "http.request.method_get",
+   "http.request.version_0",
+   "http.request.version_0.0",
+   "http.request.version_http/1.1",
+   "tcp.flags_0.0",
+   "tcp.flags_0x00000002",
+   "tcp.flags_0x00000010",
+   "tcp.flags_0x00000018",
+   "tcp.flags_1.0",
+   "mqtt.protoname_0.0"
+  ]
+ }
+}
