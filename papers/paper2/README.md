@@ -9,5 +9,9 @@ The manuscript, supplement, figure and build scripts and review reports are not 
 
 Run from the repository root: `python papers/paper2/compute_values.py`.
 
+* `jcs/jcs_values.py` computes every number of the short exact-evaluation paper (search vs exact attack success before
+  and after adversarial augmentation of tree ensembles) from `results_exact/` and `results_v3/` and writes
+  `jcs/values_jcs.json`. Run: `python papers/paper2/jcs/jcs_values.py`.
+
 How the experiments were run and the SHA-256 hashes of the 295 trained models: `experiments/paper2_adv_v2/REPRODUCE.md`
 and `MODELS_SHA256.txt`. The models (1.6 GB) are available from the authors on request.

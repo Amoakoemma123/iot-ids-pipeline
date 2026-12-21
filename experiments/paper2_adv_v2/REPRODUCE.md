@@ -44,6 +44,8 @@ Add `--nottl` for the detectors without TTL features. The feature-space part (`f
 
 **3. Exact evaluation of the trees (`exact_trees.py`)** writes `results_exact/`: TON-IoT, all detected flows, five seeds, undefended and augmented RF and GBDT (`queues/p2exact_ton_full.sh`); UNSW-NB15, 200 detected flows of seed 0, undefended trees, any TTL (`queues/p2exact_unsw_gb*.sh`). Not run on CIC-IDS2017, where the feature map is not monotone in the actions.
 
+**3b. Exact search-vs-hardening study (2026-12).** Further exact runs: TON-IoT, two rounds of augmentation (`rf_augment2`, `gb_augment2`, seeds 0-2, all detected flows); UNSW-NB15, the first 1,500 detected flows of the GBDT without hardening (seeds 0, 1), after one round (seed 0) and after two rounds (seeds 0, 1), every TTL 1-255. Command per run: `python -m experiments.paper2_adv_v2.exact_trees --dataset <ds> --tag <tag> --seed <s> --n <0|1500> --batch 2048 --split feat --out-suffix _feat`. A run can be split over processes with `--shard i --nshards k` (each writes `results_exact/<ds>/<tag>/shards/`) and merged with `python -m experiments.paper2_adv_v2.merge_exact_shards --dataset <ds> --tag <tag> --seed <s> --n 1500 --nshards k --out-suffix _feat`; a split run gives the same per-flow status as a single run. `ttl_sweep_union.py` recomputes the per-flow TTL sweep (1-255, no other action) for the same flows and writes `*_ttlsweep.json`, which the number script adds to the search union.
+
 `tree_capacity.py` writes the tree sizes reported in the supplement (`results_r2/<dataset>/tree_capacity.json`).
 
 **4. Tables, figures and checks** (`papers/paper2/`, from the repository root):

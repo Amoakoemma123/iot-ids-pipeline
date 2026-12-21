@@ -578,6 +578,8 @@ def main():
     ap.add_argument('--batch', type=int, default=4096)
     ap.add_argument('--out-suffix', default='')
     ap.add_argument('--reuse', action='store_true', help='reuse the candidate-TTL status of an earlier run with the same output name')
+    ap.add_argument('--shard', type=int, default=0, help='run only flows shard, shard+nshards, ... of the --n selection')
+    ap.add_argument('--nshards', type=int, default=1, help='>1: split the flows over parallel processes; merge with merge_exact_shards.py')
     a = ap.parse_args()
     t0 = time.time()
     D = P6.load(a.dataset, keep_raw=True)
@@ -595,6 +597,8 @@ def main():
     Rd = R[det]
     ev_search = unpack(res['ev_strongest_b0.5'], len(Rd))
     take = np.arange(len(Rd)) if a.n == 0 else np.arange(min(a.n, len(Rd)))
+    if a.nshards > 1:                     # interleaved split: shard i takes flows i, i+k, i+2k, ... of the selection
+        take = take[a.shard::a.nshards]
     Rd, ev_search = Rd[take], ev_search[take]
     cap = sp.caps(Rd, a.beta)
     # flatten and self-check the reconstruction against the model on clean and random perturbed points
@@ -709,6 +713,12 @@ def main():
                    note='exact_evaded: TTL unchanged or one of the 4 candidates (grid threat model); '
                         '_free_ttl: any TTL 1-255; search_asr is the union of all attacks incl. free TTL')
     p = OUT / a.dataset / a.tag / f'seed{a.seed}_n{len(Rd)}{a.out_suffix}.json'
+    if a.nshards > 1:
+        out.update(shard=a.shard, nshards=a.nshards, n_selected=a.n, used=np.asarray(used).tolist(),
+                   ev_search=ev_search.astype(int).tolist(), take=take.tolist())
+        if a.split == 'feat' and sp.has_ttl:
+            out.update(ev_grid=ev_grid.astype(int).tolist())
+        p = OUT / a.dataset / a.tag / 'shards' / f'seed{a.seed}_n{a.n}{a.out_suffix}_shard{a.shard}of{a.nshards}.json'
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(out, indent=1))
     print(json.dumps({k: v for k, v in out.items() if not k.startswith('status')}, indent=1), flush=True)
