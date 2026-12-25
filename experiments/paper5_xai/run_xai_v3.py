@@ -83,7 +83,22 @@ ATTACKER_SPEC = {'TON_IoT': {'src_port': ('src_port',),
                              'src_volume': ('src_bytes', 'src_pkts', 'src_ip_bytes'),
                              'duration': ('duration',)},
                  'UNSW_NB15': {'sttl': ('sttl',),
-                               'src_volume': ('sbytes', 'spkts', 'smean', 'sload', 'sinpkt')}}
+                               'src_volume': ('sbytes', 'spkts', 'smean', 'sload', 'sinpkt')},
+                 # P5 stage 2 (2026-12-23): sender-side groups of the selected CIC-IDS2017 features. Two-direction
+                 # derived features (Flow Bytes/s, Packet Length Mean, ...) stay fixed, as on TON/UNSW; the benign-
+                 # support check rejects implausible mixes.
+                 'CICIDS2017_P2': {'fwd_volume': ('Total Length of Fwd Packets', 'Fwd Packet Length Max',
+                                                  'Fwd Packet Length Mean', 'Avg Fwd Segment Size',
+                                                  'Subflow Fwd Packets', 'Subflow Fwd Bytes', 'Fwd Header Length'),
+                                   'fwd_timing': ('Fwd IAT Mean', 'Fwd IAT Max'),
+                                   'flow_pacing': ('Flow IAT Mean', 'Flow IAT Std', 'Flow IAT Max')},
+                 # NSL-KDD named features (selected 10): sender payload; connection completion (an attacker who
+                 # finishes the handshake turns S0 into SF and lowers the SYN-error rate); and the rate/spread of the
+                 # attacker's own connections in the 2-s and 100-connection windows. dst_bytes (server reply) is fixed.
+                 'NSL_KDD_NAMED': {'src_volume': ('src_bytes',),
+                                   'conn_state': ('flag_sf', 'serror_rate'),
+                                   'rate_spread': ('count', 'same_srv_rate', 'diff_srv_rate', 'dst_host_same_srv_rate',
+                                                   'dst_host_diff_srv_rate', 'dst_host_same_src_port_rate')}}
 ATTACKER_GROUPS = {ds: tuple(spec) for ds, spec in ATTACKER_SPEC.items()}
 TTL_RAW = ('sttl', 'dttl', 'ct_state_ttl')
 

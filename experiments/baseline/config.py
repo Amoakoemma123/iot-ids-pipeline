@@ -19,6 +19,8 @@ DATASETS = {
     'NSL_KDD':    (BASE_DIR / 'dataset3' / 'NSL_KDD.csv',    'attack_type'),
     # Paper 2 third dataset: deduplicated, class-capped CIC-IDS2017 (experiments/paper2_adv_v2/prep_cicids2017.py)
     'CICIDS2017_P2': (BASE_DIR / 'dataset3' / 'cicids2017_p2.parquet', 'Label'),
+    # Paper 5 stage 2: NSL-KDD with named features (experiments/paper5_xai/prep_nslkdd_named.py)
+    'NSL_KDD_NAMED': (BASE_DIR / 'dataset3' / 'NSL_KDD_named.csv', 'attack_type'),
 }
 
 # ── Reproducibility ───────────────────────────────────────────────────────────
@@ -62,6 +64,9 @@ PREPROCESSING_OVERRIDES = {
         smote_max_per_class = 25_000,
     ),
     'UNSW_NB15': dict(
+        smote_max_per_class = 50_000,
+    ),
+    'NSL_KDD_NAMED': dict(
         smote_max_per_class = 50_000,
     ),
     # NSL_KDD: 5 classes (Normal, DoS, Probe, R2L, U2R); 38 pre-normalised features.
